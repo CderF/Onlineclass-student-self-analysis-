@@ -26,3 +26,6 @@ data/
 
 # 计算量评估的测试视频与模型输出缓存（含人脸，仓库公开，绝不提交；见 benchmarks/proposal.md）
 benchmarks/data/
+
+# 训练项目交付的模型成果（权重、带人脸的训练图、测试集逐张概率；仓库公开，绝不提交）
+Model_Final_result/

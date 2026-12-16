@@ -7,15 +7,20 @@ pyobjc-framework-Cocoa==12.0; sys_platform == "darwin"
 # 报告页（QWebEngineView + 本地 ECharts）；PyQtWebEngine-Qt5 必须与 PyQt5-Qt5 版本一致
 PyQtWebEngine==5.15.7
 PyQtWebEngine-Qt5==5.15.17
-opencv-python==4.13.0.92
-# ultralytics 依赖 opencv-python，mediapipe 依赖 opencv-contrib-python，两者共用 cv2 目录，必须锁定同一版本
-opencv-contrib-python==4.13.0.92
-numpy==2.2.6
+# ultralytics 依赖 opencv-python，mediapipe 依赖 opencv-contrib-python，两者共用 cv2 目录，必须锁定同一版本。
+# 其他平台的官方 mediapipe 0.10.21 要求 numpy<2（0.10.30 起已删除 mp.solutions，不能升级），
+# 所以那里改用 numpy 1.26 与仍支持 numpy 1 的 opencv 4.11；已在 Linux x86_64 容器（Dockerfile）中验证
+opencv-python==4.13.0.92; sys_platform == "darwin" and platform_machine == "arm64"
+opencv-contrib-python==4.13.0.92; sys_platform == "darwin" and platform_machine == "arm64"
+numpy==2.2.6; sys_platform == "darwin" and platform_machine == "arm64"
+opencv-python==4.11.0.86; sys_platform != "darwin" or platform_machine != "arm64"
+opencv-contrib-python==4.11.0.86; sys_platform != "darwin" or platform_machine != "arm64"
+numpy==1.26.4; sys_platform != "darwin" or platform_machine != "arm64"
 torch==2.10.0
 torchvision==0.25.0
 ultralytics==8.4.19
 # 代码使用旧版 mp.solutions.face_mesh 接口。PyPI 已不再提供官方 mediapipe 0.9.x，
-# Apple Silicon Mac 使用社区版 mediapipe-silicon；其他平台使用官方 0.10.21（未在其他平台上验证）
+# Apple Silicon Mac 使用社区版 mediapipe-silicon；其他平台使用官方 0.10.21
 mediapipe-silicon==0.9.2.1; sys_platform == "darwin" and platform_machine == "arm64"
 mediapipe==0.10.21; sys_platform != "darwin" or platform_machine != "arm64"
 # 测试

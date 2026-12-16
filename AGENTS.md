@@ -19,7 +19,7 @@ Top-level dependencies are pinned in `requirements.txt` (Python 3.10):
 ```bash
 pip install -r requirements.txt
 ```
-*Note: PyTorch dependencies may vary based on hardware (CUDA). The `mediapipe` line for platforms other than Apple Silicon has not been verified.*
+*Note: PyTorch dependencies may vary based on hardware (CUDA). Platforms other than Apple Silicon use `numpy` 1.26 / `opencv` 4.11 / `mediapipe` 0.10.21; that set is verified on Linux x86_64 by the `Dockerfile` (runs `pytest` headless under Xvfb), not on Windows.*
 
 ### Execution
 Run the application:

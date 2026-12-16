@@ -1,0 +1,18 @@
+.git/
+.idea/
+.vscode/
+.DS_Store
+**/__pycache__/
+**/*.pyc
+.pytest_cache/
+.env
+.env.*
+.venv/
+venv/
+env/
+
+# 权重运行时挂载；个人数据与带人脸的素材绝不进镜像
+weights/
+data/
+benchmarks/data/
+Model_Final_result/

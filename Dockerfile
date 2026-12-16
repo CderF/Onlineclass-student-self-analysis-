@@ -1,10 +1,13 @@
-# check=skip=FromPlatformFlagConstDisallowed
 # 在 Linux 容器里无界面运行 pytest（不运行带摄像头和窗口的 main.py）
 #
 # PyQt5-Qt5、PyQtWebEngine-Qt5、mediapipe 在 Linux 上只有 x86_64 wheel，
-# 所以镜像固定为 linux/amd64（第一行关掉了对此的 lint 提示）；Apple Silicon 上由 Docker Desktop 模拟运行，比原生慢。
+# 所以镜像只能是 linux/amd64；Apple Silicon 上由 Docker Desktop 模拟运行，比原生慢。
 #
-# 构建：docker build -t self-analysis-test .
+# 构建：docker build --platform linux/amd64 -t self-analysis-test .
+#   平台写在构建命令上，不写死在 FROM 里：镜像清单登记的平台取自构建命令，FROM 写死而命令不写时，
+#   Apple Silicon 上构建出的镜像推到 Docker Hub 后会登记成 linux/arm64，x86_64 主机拉不下来。
+#   在 Apple Silicon 上漏写 --platform 会在 pip install -r requirements.txt 时失败：
+#   PyQt5 没有 arm64 的 wheel，pip 转为从源码编译，因找不到 qmake 报错
 # 运行：docker run --rm -v "$PWD/weights:/app/weights:ro" self-analysis-test
 #   权重不进镜像，运行时只读挂载；不挂载时 CameraThread 流程测试会被跳过。
 #   追加参数可替换默认命令，例如：... self-analysis-test python -m pytest tests/test_attention_rules.py
@@ -14,7 +17,7 @@
 # 退回 qemu 模拟时约 23 分钟，几个按固定时限断言的测试（报告页 0.3 秒加载提示、10 秒内页面就绪、
 # 录制 1.5 秒内有新样本）会偶发失败；那是模拟太慢，不是代码问题
 
-FROM --platform=linux/amd64 python:3.10-slim-bookworm
+FROM python:3.10-slim-bookworm
 
 # Qt（offscreen 平台插件）、QtWebEngine（Chromium）与 OpenCV 需要的系统库。
 # Linux 上 offscreen 插件要经 X11 的 GLX 建 OpenGL 上下文，否则 QtWebEngine 直接 abort，

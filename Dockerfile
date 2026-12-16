@@ -3,14 +3,14 @@
 # PyQt5-Qt5、PyQtWebEngine-Qt5、mediapipe 在 Linux 上只有 x86_64 wheel，
 # 所以镜像只能是 linux/amd64；Apple Silicon 上由 Docker Desktop 模拟运行，比原生慢。
 #
-# 构建：docker build --platform linux/amd64 -t self-analysis-test .
+# 构建：docker build --platform linux/amd64 -t cderf/self-analysis-test .
 #   平台写在构建命令上，不写死在 FROM 里：镜像清单登记的平台取自构建命令，FROM 写死而命令不写时，
 #   Apple Silicon 上构建出的镜像推到 Docker Hub 后会登记成 linux/arm64，x86_64 主机拉不下来。
 #   在 Apple Silicon 上漏写 --platform 会在 pip install -r requirements.txt 时失败：
 #   PyQt5 没有 arm64 的 wheel，pip 转为从源码编译，因找不到 qmake 报错
-# 运行：docker run --rm -v "$PWD/weights:/app/weights:ro" self-analysis-test
+# 运行：docker run --rm -v "$PWD/weights:/app/weights:ro" cderf/self-analysis-test
 #   权重不进镜像，运行时只读挂载；不挂载时 CameraThread 流程测试会被跳过。
-#   追加参数可替换默认命令，例如：... self-analysis-test python -m pytest tests/test_attention_rules.py
+#   追加参数可替换默认命令，例如：... cderf/self-analysis-test python -m pytest tests/test_attention_rules.py
 #
 # Apple Silicon 上请装 Rosetta（softwareupdate --install-rosetta），并在 Docker Desktop 设置里
 # 选 Apple Virtualization framework、打开 "Use Rosetta for x86_64/amd64 emulation"：整套测试约 5 分钟。

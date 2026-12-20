@@ -7,7 +7,7 @@
 | 命令 | 作用 |
 |---|---|
 | `python demo/seed_demo.py` | 重新生成 `data/demo.db`（约 10 秒，结果固定） |
-| `python demo/take_screenshots.py` | 打开真实窗口，自动截取报告页各功能，保存到 `demo/screenshots/`（约 30 秒） |
+| `python demo/take_screenshots.py <文件夹>` | 打开真实窗口，自动截取报告页各功能，保存到指定文件夹（约 30 秒）。截图不进仓库，请指定仓库外的文件夹 |
 | `python demo/run_demo.py` | 用演示库启动程序，自己操作或补拍截图 |
 
 监控页（实时摄像头画面）靠摄像头运行，虚拟数据驱动不了，需要自己截图。
@@ -43,7 +43,7 @@
 离席场景放在暂停之后，是因为系统目前低过一次头后，之后的离席都会被判为「低头后脸被挡住」（`last_known_pitch` 不复位，#36）；
 继续时分析器会重建，这个值随之清零。
 
-## 截图一览（`demo/screenshots/`）
+## 截图一览
 
 | 文件 | 功能 |
 |---|---|
@@ -60,4 +60,4 @@
 | `11_delete_confirm.png` | 删除确认对话框 |
 | `12_csv_export.png` | 全部导出为 CSV |
 
-截图用窗口自身渲染（`QWidget.grab`），不需要屏幕录制权限；因此 macOS 的红黄绿按钮不会出现在截图里。
+截图截取屏幕上窗口所在的区域（`QScreen.grabWindow`），包含 macOS 的红黄绿按钮。首次运行时 macOS 可能弹出屏幕录制的权限提示，需要自己允许；截图期间不要让其他窗口挡住演示窗口。

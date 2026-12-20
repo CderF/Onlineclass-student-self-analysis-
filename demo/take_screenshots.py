@@ -1,17 +1,19 @@
 """
 用演示数据（data/demo.db，先运行 demo/seed_demo.py）打开真实窗口，依次切到报告页的各个功能并截图，
-保存到 demo/screenshots/。用窗口自身渲染截图（QWidget.grab），不读取屏幕，不需要屏幕录制权限；
-对话框显示期间网页已换成截图（ReportInterface.page_frozen，#18），所以对话框也能一起截进去。
+保存到命令行指定的文件夹（不要放在仓库里）。截取屏幕上窗口所在的区域（QScreen.grabWindow），所以包含 macOS 的红黄绿按钮；
+首次运行时 macOS 可能弹出屏幕录制的权限提示，需要用户自己允许。截图期间不要让其他窗口挡住演示窗口。
 
 运行（仓库根目录）：
-    python demo/take_screenshots.py
+    python demo/take_screenshots.py <保存截图的文件夹>
 """
+import argparse
 import os
 import sys
 import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+START_DIR = Path.cwd()
 sys.path.insert(0, str(ROOT))
 os.chdir(ROOT)
 
@@ -27,7 +29,6 @@ from app import mac_menu, session_store  # noqa: E402
 from app.view.course_name_dialog import RenameCourseDialog  # noqa: E402
 
 DEMO_DB = ROOT / "data" / "demo.db"
-SHOT_DIR = Path(__file__).resolve().parent / "screenshots"
 EXPORT_DIR = Path(os.environ.get("TMPDIR", "/tmp")) / "self_analysis_demo_export"
 WINDOW_SIZE = (1280, 860)
 
@@ -79,11 +80,14 @@ def bring_to_front(w):
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description="用演示库截取报告页各功能的截图")
+    parser.add_argument("out_dir", type=Path, help="保存截图的文件夹（不存在则创建）")
+    shot_dir = START_DIR / parser.parse_args().out_dir.expanduser()
     if not DEMO_DB.exists():
         print(f"❌ 找不到 {DEMO_DB}，请先运行 python demo/seed_demo.py")
         return 1
     session_store.DEFAULT_DB_PATH = DEMO_DB
-    SHOT_DIR.mkdir(exist_ok=True)
+    shot_dir.mkdir(parents=True, exist_ok=True)
     EXPORT_DIR.mkdir(exist_ok=True)
 
     QApplication.setAttribute(Qt.AA_EnableHighDpiScaling)
@@ -112,8 +116,11 @@ def main() -> int:
 
     def shot(name, note):
         QTest.qWait(700)  # 等动画画完
-        path = SHOT_DIR / f"{name}.png"
-        w.grab().save(str(path))
+        path = shot_dir / f"{name}.png"
+        bring_to_front(w)
+        QTest.qWait(100)
+        g = w.frameGeometry()
+        app.primaryScreen().grabWindow(0, g.x(), g.y(), g.width(), g.height()).save(str(path))
         shots.append((path.name, note))
         print(f"📸 {path.name}  {note}", flush=True)
 
@@ -238,7 +245,7 @@ def main() -> int:
             sip.delete(w)
         instance.release()
 
-    print(f"\n共 {len(shots)} 张，保存在 {SHOT_DIR}")
+    print(f"\n共 {len(shots)} 张，保存在 {shot_dir}")
     print(f"课程记录数：截图前 {count_before}，截图后 {count_after}（对话框都已取消，应相同）")
     print(f"CSV 导出到 {EXPORT_DIR}")
     return 0 if count_before == count_after else 1

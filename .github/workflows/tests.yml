@@ -1,0 +1,36 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 同一分支有新提交时取消旧的运行；main 上每次提交都跑完
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  pytest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      # 直接用仓库的 Dockerfile，系统库与依赖版本只在那里维护一份
+      - name: Build test image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: self-analysis-test
+          cache-from: type=gha
+          cache-to: type=gha
+      # 权重不在公开仓库里，需要权重的测试会被跳过；-ra 在日志末尾列出跳过的测试与原因
+      - name: Run pytest
+        run: docker run --rm self-analysis-test python -m pytest -ra

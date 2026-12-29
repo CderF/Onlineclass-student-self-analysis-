@@ -10,7 +10,7 @@ Project Type: Desktop GUI Application (PyQt5 + qfluentwidgets + YOLO/OpenCV).
   - `view/`: UI interface definitions.
     - `monitor_interface.py`: Real-time camera feed and attention monitoring tab.
     - `report_interface.py`: Analysis report tab (`QWebEngineView` + local HTML/ECharts in `web/`).
-- `runs/`, `weights/`: (Implied) Directories for YOLO models and inference results.
+- `runs/`, `weights/`: (Implied) Directories for the expression model and inference results.
 
 ## 2. Build & Run Commands
 

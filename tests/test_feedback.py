@@ -230,7 +230,7 @@ def test_generator_is_replaceable(db, conn, monkeypatch):
 def test_real_recording_feedback(db, conn):
     sid = lesson(db, conn, T0, 300, name="線形代数", score=80, away=[(100, 160)], doubt=[(0, 90)])
     out = report_data.load_session(conn, sid)["feedback"]
-    # 分数 80 但问题时段（疑問约 2 分 + 离席 1 分）超过听课时间的 30%：降为「おおむね」
+    # 分数 80 但问题时段（困惑约 2 分 + 离席 1 分）超过听课时间的 30%：降为「おおむね」
     assert out["summary"].startswith("おおむね集中できていました（平均エンゲージメント 80）")
     texts = [s["text"] for s in out["segments"]]
     assert any("席を離れていた可能性があります（1分）" in t for t in texts)

@@ -5,10 +5,10 @@
 
 (function () {
   const COGNITIVE = [
-    { code: "Understand", label: "理解", color: "#2a78d6" },
-    { code: "Doubt", label: "疑問", color: "#eb6834" },
+    { code: "Happiness", label: "喜び", color: "#2a78d6" },
+    { code: "Confusion", label: "困惑", color: "#eb6834" },
     { code: "Neutral", label: "中立", color: "#d6d5d0" },
-    { code: "Disgust", label: "嫌悪", color: "#1baf7a" },
+    { code: "Distraction", label: "注意散漫（表情）", color: "#1baf7a" },
   ];
   // 空间状态按含义分 3 组，每组一行（行名即第二重编码）；颜色经 dataviz 校验（色盲可区分）
   const SPATIAL_GROUPS = [

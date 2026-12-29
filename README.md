@@ -9,9 +9,9 @@
 ## 🌟 核心技术亮点与架构设计
 
 ### 1. 双通道多模态特征融合检测
-系统摒弃了传统的单模型检测方案，采用 **MediaPipe 几何点位计算** 与 **YOLO 卷积特征分类** 双通道协同工作的架构：
+系统摒弃了传统的单模型检测方案，采用 **MediaPipe 几何点位计算** 与 **YOLO26-micro 卷积特征分类** 双通道协同工作的架构：
 *   **MediaPipe 通道**：实时提取面部 478 个三维面部网格关键点（Face Mesh），获取高精度的眼睛睁合度（EAR）与张嘴度（MAR）；同时，通过最具代表性的 6 个特征点与 OpenCV 的 PnP 算法映射三维头部姿态。
-*   **YOLO 通道**：利用 MediaPipe 动态计算出的人脸边界框（Bounding Box）进行 **20% 边缘外扩裁剪**，将裁剪后的脸部 ROI（感兴趣区域）送入轻量级面部表情分类器，实时识别 7 类表情及其概率分布。
+*   **表情通道**：用 FaceMesh 的虹膜与嘴部关键点把人脸 **对齐到固定模板**，送入轻量级表情分类器（约 53 万参数），实时得到困惑、分心、愉悦、中性 4 类的概率分布。
 
 ### 2. 精细化三维头部姿态估计 (PnP Solver)
 利用 OpenCV 的 `solvePnP` 迭代算法，将 2D 像素坐标与 3D 面部通用几何模型进行映射。
@@ -51,9 +51,9 @@ flowchart TD
     B -->|478 关键点| C[几何算子计算]
     C -->|计算 EAR / MAR| D[闭眼/打哈欠判定]
     C -->|PnP 姿态解算| E[头部 Pitch/Yaw/Roll]
-    B -->|人脸 Bounding Box| F[人脸区域动态裁剪]
-    F --> G[YOLO-cls 表情识别]
-    G -->|7类表情原始概率| H{前向特征拦截机制}
+    B -->|虹膜与嘴部关键点| F[人脸对齐到模板]
+    F --> G[YOLO26-micro 表情识别]
+    G -->|4 类概率| H{前向特征拦截机制}
     D -->|闭眼/哈欠信号| H
     H -->|平滑/置换修正| I[3秒微观滑动窗平滑]
     I --> J[多模态状态融合决策]
@@ -78,7 +78,7 @@ sequenceDiagram
     Note over Thread: 4. 前 3 秒数据采集，计算中位数基准线
     loop 每帧循环处理
         HW-->>Thread: 读取 BGR 图像帧
-        Note over Thread: 5. 运行 MediaPipe + YOLO 混合推理
+        Note over Thread: 5. 运行 MediaPipe + 表情模型推理
         Note over Thread: 6. 专注度评分引擎 & 退化判定
         Thread->>UI: 发送 change_pixmap_signal (RGB QPixmap)
         Thread->>UI: 发送 update_score_signal (Score 0-100)
@@ -106,12 +106,12 @@ self-analysis-system/
 ├── AGENTS.md               # 面向 AI 协作代理的设计规范与代码风格约束文件
 ├── README.md               # 本项目系统设计、数学机制与部署说明文档
 ├── weights/
-│   └── best.pt             # YOLO 面部表情分类模型权重文件 (本地物理存储，不提交 Git)
+│   └── micro_noattn_final@128.onnx  # 4 类表情模型 (本地物理存储，不提交 Git)
 └── app/
     ├── __init__.py         # 模块包初始化
     ├── camera_thread.py    # QThread 后台计算线程，主导摄像头 IO 与双通道 ML 推理循环
-    ├── yolo_inference.py   # 封装 YOLO-cls 推理，集成多设备自动分配 (CPU/CUDA/MPS) 
-    ├── mediapipe_inference.py # 封装 FaceMesh 计算，包含 PnP 姿态估计与人脸 ROI 裁剪框导出
+    ├── yolo_inference.py   # 人脸对齐与 4 类表情模型推理（OpenCV 运行 ONNX）
+    ├── mediapipe_inference.py # 封装 FaceMesh 计算，包含 PnP 姿态估计、人脸对齐与显示用的人脸框
     ├── attention_rules.py  # 注意力规则与决策评分引擎 (含前向拦截、退化矩阵与非线性扣分)
     └── view/
         ├── __init__.py     # 视图模块初始化
@@ -142,17 +142,13 @@ pip install torch torchvision ultralytics
 pip install mediapipe
 ```
 
-> **Mac M1/M2 芯片用户提示**：
-> 系统中已内置了 MPS 设备自动检测。如果需要显式利用 Apple Silicon 硬件加速，请直接安装支持 MPS 的 PyTorch 编译版本。
-> 本项目的 `app/yolo_inference.py` 中已包含 Windows 与 Posix 跨平台路径的反序列化补丁，完美支持 macOS 平台直接加载在 Windows 下训练的 YOLO 模型。
-
 ### 2. 权重部署
-请将表情分类权重文件（例如从 RAF-DB 训练导出的分类权重 `best.pt`）放置于项目根目录的 `weights/` 下：
+把 4 类表情模型的 ONNX 文件放到项目根目录的 `weights/` 下，文件名不变：
 ```bash
 mkdir -p weights
-# 将您的权重放入 weights 目录下，命名为 best.pt
+cp "Model_Final_result/final_onnx/micro_noattn_final@128.onnx" weights/
 ```
-*注：由于 `.pt` 文件体积较大，项目中的 `.gitignore` 已默认忽略 `weights/*.pt`，请避免将大型二进制模型推送到远程仓库。*
+*注：`.gitignore` 已忽略 `weights/*.onnx` 与 `weights/*.pt`，请避免将模型推送到远程仓库。*
 
 ### 3. 运行系统
 ```bash
@@ -166,17 +162,14 @@ python main.py
 
 ## 📊 状态判定机制与数学公式
 
-### 1. 表情认知状态重映射
-YOLO 输出的 7 类原生表情概率向量 $P = [p_{\text{anger}}, p_{\text{disgust}}, p_{\text{fear}}, p_{\text{happy}}, p_{\text{neutral}}, p_{\text{sad}}, p_{\text{surprise}}]$ 通过加权公式映射到 4 个认知状态维度：
+### 1. 认知状态
+表情模型直接输出 4 个认知状态的概率 $P = [p_{\text{Confusion}}, p_{\text{Distraction}}, p_{\text{Happiness}}, p_{\text{Neutral}}]$（困惑、分心、愉悦、中性，在 OL-SFED 上迁移学习得到）。取最近 3 秒概率的平均值，最大的一类作为当前的认知状态：
 
-$$\begin{aligned}
-R_{\text{Understand}} &= 1.0 \cdot p_{\text{happy}} + 0.3 \cdot p_{\text{surprise}} \\
-R_{\text{Doubt}}      &= 0.8 \cdot p_{\text{anger}} + 0.5 \cdot p_{\text{sad}} + 0.7 \cdot p_{\text{surprise}} + 0.1 \cdot p_{\text{fear}} \\
-R_{\text{Disgust}}  &= 1.0 \cdot p_{\text{disgust}} + 0.2 \cdot p_{\text{anger}} + 0.5 \cdot p_{\text{sad}} + 0.1 \cdot p_{\text{fear}} \\
-R_{\text{Neutral}}    &= 1.0 \cdot p_{\text{neutral}}
-\end{aligned}$$
+$$\text{State} = \arg\max_{k} \; \overline{p_k}^{\,(3\,\text{s})}$$
 
-经过归一化处理后，取最大概率对应的维度作为当前的瞬时表情认知状态。
+打哈欠（$\text{MAR} > 0.65$）或连续闭眼超过 2 秒的帧，按 $p_{\text{Neutral}} = 1$ 计入平均。
+
+**人脸对齐**：模型只在按固定模板对齐过的人脸上训练过。程序用 FaceMesh 的两眼虹膜中心（468、473）与嘴部中心（61、291、13、14 的平均）做相似变换，对齐到 100×100 的模板，再放大到 128×128、转 RGB、除以 255 后送入模型（`app/yolo_inference.py`）。训练数据是逐张检测、补黑边后取的关键点，程序用跟踪模式、不补边；在未参与训练的 12 人、3,703 张 OL-SFED 原始画面上，两种方式的 macro F1 为 0.9465 与 0.9469，没有差别（2026-12-28，fold2 模型，只用于比较前处理，不代表最终模型的精度）。
 
 ### 2. 疲劳度（Fatigue Index）计算
 根据教育生理学模型，综合 8 秒滑动窗口内的生物特征：
@@ -194,9 +187,9 @@ $$\text{Score}_{\text{macro}} = 0.5625 \cdot \text{Score}_{\text{fatigue}} + 0.4
 
 $$\text{Score}_{\text{fatigue}} = (1 - \text{Fatigue}) \times 100$$
 
-$$\text{Score}_{\text{emotion}} = \frac{1.0 \cdot N_{\text{Understand}} + 0.5 \cdot N_{\text{Neutral}} + 0.7 \cdot N_{\text{Doubt}} + 0.1 \cdot N_{\text{Disgust}}}{N_{\text{total}}} \times 100$$
+$$\text{Score}_{\text{emotion}} = \frac{1.0 \cdot N_{\text{Happiness}} + 0.7 \cdot N_{\text{Confusion}} + 0.5 \cdot N_{\text{Neutral}} + 0.1 \cdot N_{\text{Distraction}}}{N_{\text{total}}} \times 100$$
 
-$N_{\text{Understand}}, N_{\text{Neutral}}, \ldots, N_{\text{total}}$ 分别表示各认知状态在 60 秒宏观窗口内的帧数计数和总帧数；最终得分取整并截断至 $[0, 100]$。
+分值沿用 Shen 2022（理解 1、疑惑 0.7、中性 0.5、厌恶 0.1），「愉悦 = 理解」「分心 = 厌恶」是本系统的假设。$N_{\text{Happiness}}, N_{\text{Neutral}}, \ldots, N_{\text{total}}$ 分别表示各认知状态在 60 秒宏观窗口内的帧数计数和总帧数；最终得分取整并截断至 $[0, 100]$。
 
 ### 4. 离席三次方衰减公式
 当面部完全丢失（AWAY 状态），且非记笔记惯性期时，得分按时间 $t$ 采用三次方曲线进行非线性平滑衰减：
@@ -210,7 +203,7 @@ $$\text{Score}(t) = \text{Score}_{\text{before\_absent}} \cdot \left[1 - \left(\
 
 | 类别 | 判定（逐秒） |
 |---|---|
-| 理解不足の可能性 | 60 秒窗口内有认知状态的秒数 $\ge 30$，且 $N_{\text{Doubt}} / N_{\text{有认知状态}} \ge 0.4$ |
+| 理解不足の可能性 | 60 秒窗口内有认知状态的秒数 $\ge 30$，且 $N_{\text{Confusion}} / N_{\text{有认知状态}} \ge 0.4$ |
 | 疲労 | 30 秒窗口内疲劳指数的平均值 $\ge 0.38$（与疲劳警报阈值相同） |
 | 注意散漫・離席 | 空间状态为 `distracted` / `hidden_abnormal` / `away` / `absent` 的事件区间（帧级） |
 

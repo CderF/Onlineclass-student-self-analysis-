@@ -78,9 +78,9 @@ def test_per_second_aggregation_rules(conn, db):
     sid = session_store.create_session(conn, T0)
     rec = SessionRecorder(sid, T0, db)
     # 第 0 秒：4 帧
-    rec.add_frame(frame(score=80, fatigue=0.1, cognitive="Doubt", pitch=-2.0, yaw=1.0), T0 + 0.0)
+    rec.add_frame(frame(score=80, fatigue=0.1, cognitive="Confusion", pitch=-2.0, yaw=1.0), T0 + 0.0)
     rec.add_frame(frame(score=60, fatigue=0.3, cognitive="Neutral", pitch=None, yaw=None, has_face=False), T0 + 0.25)
-    rec.add_frame(frame(score=70, fatigue=0.2, cognitive="Doubt", pitch=-4.0, yaw=3.0), T0 + 0.5)
+    rec.add_frame(frame(score=70, fatigue=0.2, cognitive="Confusion", pitch=-4.0, yaw=3.0), T0 + 0.5)
     rec.add_frame(frame(score=90, fatigue=0.2, cognitive=None, spatial="head_down", pitch=-20.0, yaw=2.0), T0 + 0.75)
     # 第 1 秒：认知状态全为空
     rec.add_frame(frame(cognitive=None, has_face=False, pitch=None, yaw=None, spatial="away"), T0 + 1.2)
@@ -90,7 +90,7 @@ def test_per_second_aggregation_rules(conn, db):
     assert s0["t"] == 0 and s0["frame_count"] == 4 and s0["wall_time"] == T0
     assert s0["score"] == pytest.approx(75.0)
     assert s0["fatigue_index"] == pytest.approx(0.2)
-    assert s0["cognitive_state"] == "Doubt"  # 众数，忽略空值
+    assert s0["cognitive_state"] == "Confusion"  # 众数，忽略空值
     assert s0["spatial_state"] == "head_down"  # 最后一帧
     assert s0["face_ratio"] == pytest.approx(0.75)
     assert s0["delta_pitch"] == pytest.approx((-2.0 - 4.0 - 20.0) / 3)  # 只平均有值的帧
@@ -103,10 +103,10 @@ def test_per_second_aggregation_rules(conn, db):
 def test_cognitive_tie_takes_first_seen(conn, db):
     sid = session_store.create_session(conn, T0)
     rec = SessionRecorder(sid, T0, db)
-    for i, state in enumerate(["Understand", "Doubt", "Doubt", "Understand"]):
+    for i, state in enumerate(["Happiness", "Confusion", "Confusion", "Happiness"]):
         rec.add_frame(frame(cognitive=state), T0 + i * 0.2)
     rec.close(T0 + 0.9)
-    assert samples(conn, sid)[0]["cognitive_state"] == "Understand"
+    assert samples(conn, sid)[0]["cognitive_state"] == "Happiness"
 
 
 def test_each_full_second_is_committed_immediately(conn, db):

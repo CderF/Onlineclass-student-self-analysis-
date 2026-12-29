@@ -26,7 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-os.chdir(ROOT)  # ExpressionClassifier 以相对路径加载 weights/best.pt
+os.chdir(ROOT)  # ExpressionClassifier 以相对路径加载 weights/ 下的模型
 
 from verify_issue5_report import rows, run_js, switch_to_report, wait_state  # noqa: E402
 
@@ -90,7 +90,7 @@ def compare_chart(page, db, sid, label):
     check(f"{label}：分数曲线与每秒样本一致",
           [round(p[0] * 60, 6) for p in score] == [s["t"] for s in samples] and [p[1] for p in score] == [s["score"] for s in samples],
           f"{len(score)} 点")
-    names = {"Understand": "理解", "Doubt": "疑問", "Neutral": "中立", "Disgust": "嫌悪"}
+    names = {"Happiness": "喜び", "Confusion": "困惑", "Neutral": "中立", "Distraction": "注意散漫（表情）"}
     got_runs = {code: bars(opt, ja) for code, ja in names.items()}
     want_runs = {code: [(float(a), float(b)) for a, b in runs.get(code, [])] for code in names}
     check(f"{label}：认知状态色带与独立重算一致", got_runs == want_runs,
@@ -135,7 +135,7 @@ def seed(db: Path):
         spatial = next((code for a, b, code in plan if a <= t < b), "normal")
         no_face = spatial in ("hidden_notes", "hidden_abnormal", "away", "absent")
         if rng.random() < 0.01:
-            cog = rng.choice(["Understand", "Neutral", "Doubt", "Disgust"])
+            cog = rng.choice(["Happiness", "Neutral", "Confusion", "Distraction"])
         alert = alerts.get(t)
         rec.add_frame(AnalysisResult(
             score=int(25 if no_face else max(0, min(100, 70 + 15 * math.sin(t / 500) + rng.uniform(-5, 5)))),

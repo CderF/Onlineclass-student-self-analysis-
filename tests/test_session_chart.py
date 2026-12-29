@@ -41,16 +41,16 @@ def test_format_time(page):
 
 def test_cognitive_runs_merge_and_break(page):
     samples = [
-        {"t": 0, "cognitive_state": "Understand"}, {"t": 1, "cognitive_state": "Understand"},
+        {"t": 0, "cognitive_state": "Happiness"}, {"t": 1, "cognitive_state": "Happiness"},
         {"t": 2, "cognitive_state": None},
-        {"t": 3, "cognitive_state": "Doubt"}, {"t": 4, "cognitive_state": "Doubt"}, {"t": 5, "cognitive_state": "Doubt"},
-        {"t": 7, "cognitive_state": "Doubt"},  # 暂停造成的时间轴空缺：不跨空缺合并
+        {"t": 3, "cognitive_state": "Confusion"}, {"t": 4, "cognitive_state": "Confusion"}, {"t": 5, "cognitive_state": "Confusion"},
+        {"t": 7, "cognitive_state": "Confusion"},  # 暂停造成的时间轴空缺：不跨空缺合并
         {"t": 8, "cognitive_state": "Neutral"},
     ]
     assert js(page, f"SessionChart.cognitiveRuns({json.dumps(samples)})") == [
-        {"state": "Understand", "start": 0, "end": 2},
-        {"state": "Doubt", "start": 3, "end": 6},
-        {"state": "Doubt", "start": 7, "end": 8},
+        {"state": "Happiness", "start": 0, "end": 2},
+        {"state": "Confusion", "start": 3, "end": 6},
+        {"state": "Confusion", "start": 7, "end": 8},
         {"state": "Neutral", "start": 8, "end": 9},
     ]
 
@@ -89,7 +89,7 @@ def test_alert_and_pause_marks(page):
 
 def test_describe_second(page):
     ctx = """{
-        byT: new Map([[100, {t: 100, score: 72.4, fatigue_index: 0.314, cognitive_state: 'Doubt'}]]),
+        byT: new Map([[100, {t: 100, score: 72.4, fatigue_index: 0.314, cognitive_state: 'Confusion'}]]),
         intervals: [{label: '離席中', start: 99.5, end: 120.0}],
         alerts: [{label: '離席継続', t: 104.2}],
         pauses: [{t: 100.3, seconds: 65}],
@@ -97,7 +97,7 @@ def test_describe_second(page):
     }"""
     text = js(page, f"SessionChart.describeSecond({ctx}, 100)")
     assert text.split("<br>") == [
-        "<b>1分40秒</b>", "エンゲージメント：72", "疲労指数：0.31", "認知状態：疑問",
+        "<b>1分40秒</b>", "エンゲージメント：72", "疲労指数：0.31", "認知状態：困惑",
         "離席中（1分39秒〜2分0秒）", "問題：理解不足の可能性（1分30秒〜2分10秒）", "一時停止（1分5秒）",
     ]
     # 容差内的警报也显示（缩小时一像素有好几秒）
@@ -108,19 +108,19 @@ def test_describe_second(page):
 # ---------- 由真实记录生成的图表 ----------
 
 def record_lesson(db, conn):
-    """0–9 秒：前 3 秒理解，3–6 秒离席（无脸），6 秒警报；最后一帧 9 秒后暂停 300 秒；
+    """0–9 秒：前 3 秒喜び，3–6 秒离席（无脸），6 秒警报；最后一帧 9 秒后暂停 300 秒；
     继续后 10–14 秒疑问、11 秒起低头直到结束（止于最后一帧 14 秒）"""
     sid = session_store.create_session(conn, T0)
     rec = SessionRecorder(sid, T0, db)
     for i in range(10):
         away = 3 <= i < 6
-        rec.add_frame(frame(score=20 if away else 80, cognitive=None if away else "Understand",
+        rec.add_frame(frame(score=20 if away else 80, cognitive=None if away else "Happiness",
                             spatial="away" if away else "normal", has_face=not away,
                             alert=("absence", "x", "y") if i == 6 else None), T0 + i)
     rec.pause(T0 + 9.5)
     rec = SessionRecorder(sid, T0 + 309.5, db)
     for i in range(5):
-        rec.add_frame(frame(score=60, cognitive="Doubt", spatial="head_down" if i >= 1 else "normal"), T0 + 309.5 + i)
+        rec.add_frame(frame(score=60, cognitive="Confusion", spatial="head_down" if i >= 1 else "normal"), T0 + 309.5 + i)
     rec.close(T0 + 314.5)
     session_store.finish_session(conn, sid, T0 + 315)
     return sid
@@ -144,9 +144,9 @@ def test_option_matches_record(db, conn, open_report):
     def bars(name):
         return [[round(v * 60, 6) for v in d[:2]] for d in series(opt, name, "custom")[0]["data"]]
 
-    assert bars("理解") == [[0, 3], [6, 10]]
-    assert bars("疑問") == [[10, 15]]
-    assert bars("中立") == [] and bars("嫌悪") == []
+    assert bars("喜び") == [[0, 3], [6, 10]]
+    assert bars("困惑") == [[10, 15]]
+    assert bars("中立") == [] and bars("注意散漫（表情）") == []
 
     db_events = [e for e in data["events"] if e["kind"] == "spatial"]
     assert [(e["type"], e["t_start"], e["t_end"]) for e in db_events] == [("away", 3.0, 6.0), ("head_down", 11.0, 14.0)]
@@ -164,7 +164,7 @@ def test_option_matches_record(db, conn, open_report):
     assert pause_lines[0]["markLine"]["data"][0]["text"] == "一時停止 5分0秒"
 
     assert opt["legend"][0]["data"] == ["理解不足の可能性", "疲労", "注意散漫・離席",
-                                         "エンゲージメント", "疲労指数", "理解", "疑問", "中立", "嫌悪",
+                                         "エンゲージメント", "疲労指数", "喜び", "困惑", "中立", "注意散漫（表情）",
                                          "下向き・ノート", "注意散漫", "離席", "アラート", "一時停止"]
 
 
@@ -226,9 +226,9 @@ def test_tooltip_same_second_on_every_row(db, conn, open_report, grid, row):
 
 def test_tooltip_inside_band_bar_uses_pointer_time(db, conn, open_report):
     record_lesson(db, conn)
-    # 指向「疑問」矩形（10–15 秒）的中间：时间应为 12 秒，而不是被吸附到矩形起点 10 秒
+    # 指向「困惑」矩形（10–15 秒）的中间：时间应为 12 秒，而不是被吸附到矩形起点 10 秒
     text = hover(open_report(), 2, 12 / 60, "認知状態")
-    assert "0分12秒" in text and "認知状態：疑問" in text and "下向き（0分11秒〜0分14秒）" in text
+    assert "0分12秒" in text and "認知状態：困惑" in text and "下向き（0分11秒〜0分14秒）" in text
 
 
 def test_tooltip_when_curves_hidden(db, conn, open_report):
@@ -290,12 +290,12 @@ def test_crosshair_distinct_from_pause_lines(db, conn, open_report):
 # ---------- 问题时段（#7） ----------
 
 def record_problem_lesson(db, conn):
-    """200 秒：0–100 秒疑問、60–75 秒离席、120 秒起疲劳指数 0.9"""
+    """200 秒：0–100 秒困惑、60–75 秒离席、120 秒起疲劳指数 0.9"""
     sid = session_store.create_session(conn, T0)
     rec = SessionRecorder(sid, T0, db)
     for i in range(200):
         away = 60 <= i < 75
-        rec.add_frame(frame(cognitive=None if away else ("Doubt" if i < 100 else "Neutral"),
+        rec.add_frame(frame(cognitive=None if away else ("Confusion" if i < 100 else "Neutral"),
                             fatigue=0.9 if i >= 120 else 0.1, spatial="away" if away else "normal",
                             has_face=not away), T0 + i)
     rec.close(T0 + 200)

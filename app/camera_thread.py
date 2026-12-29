@@ -5,7 +5,7 @@ from app import session_store
 from app.attention_rules import AttentionAnalyzer
 from app.mediapipe_inference import FaceMeshInference
 from app.session_recorder import SessionRecorder
-from app.yolo_inference import ExpressionClassifier
+from app.yolo_inference import WEIGHTS_PATH, ExpressionClassifier
 from PyQt5.QtCore import QThread, pyqtSignal, Qt
 from PyQt5.QtGui import QImage, QPixmap
 
@@ -65,7 +65,7 @@ class CameraThread(QThread):
         if self.classifier.model is None:
             self.error_signal.emit(
                 "モデルエラー",
-                "表情認識モデル（weights/best.pt）を読み込めませんでした。表情を使わずにモニタリングを続けます。",
+                f"表情認識モデル（{WEIGHTS_PATH}）を読み込めませんでした。表情を使わずにモニタリングを続けます。",
             )
         return True
 
@@ -89,7 +89,7 @@ class CameraThread(QThread):
         if self.session_id is None:
             self._guard_record(self._create_session)
 
-        # 校准缓冲期所需变量 校准期为3秒 同时也是Yolo积累原始数据的期间
+        # 校准缓冲期所需变量 校准期为3秒 同时也是表情模型积累原始数据的期间
         """
             关于3秒的校准期具体时长还需探讨
         """
@@ -110,34 +110,26 @@ class CameraThread(QThread):
             if ret:
                 try:
 
-                    # MediaPipe 必须先跑，全图扫描找脸，并返回 bbox
+                    # MediaPipe 必须先跑，全图扫描找脸，并返回 bbox 与对齐后的人脸
 
-                    ear, mar, pitch, yaw, roll, bbox, final_frame = self.mediapipe.process_frame(
+                    ear, mar, pitch, yaw, roll, bbox, aligned_face, final_frame = self.mediapipe.process_frame(
                         frame, draw_mesh=self.draw_mesh
                     )
 
 
-                    # 基于人脸框进行裁剪，送入 YOLO26-cls
+                    # 对齐后的人脸送入表情模型
 
-                    current_expression = "None"
                     all_probs = None
 
-                    if bbox is not None:
+                    if aligned_face is not None:
+                        top1_class, top1_conf, all_probs = self.classifier.process_face(aligned_face)
+
+                        # 直观展示：将识别到的表情绘制在人脸框上方
                         x_min, y_min, x_max, y_max = bbox
-                        # 确保裁剪尺寸有效
-                        if x_max > x_min and y_max > y_min:
-                            # Numpy 切片裁剪图像 [y:y+h, x:x+w]
-                            face_crop = frame[y_min:y_max, x_min:x_max]
-
-                            # 送入分类器进行表情识别！
-                            top1_class, top1_conf, all_probs = self.classifier.process_face(face_crop)
-                            current_expression = top1_class
-
-                            # 直观展示：将识别到的表情绘制在人脸框上方
-                            cv2.rectangle(final_frame, (x_min, y_min), (x_max, y_max), (255, 0, 0), 2)
-                            cv2.putText(final_frame, f"Exp: {top1_class} ({top1_conf:.2f})",
-                                        (x_min, max(20, y_min - 10)),
-                                        cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 0, 255), 2)
+                        cv2.rectangle(final_frame, (x_min, y_min), (x_max, y_max), (255, 0, 0), 2)
+                        cv2.putText(final_frame, f"Exp: {top1_class} ({top1_conf:.2f})",
+                                    (x_min, max(20, y_min - 10)),
+                                    cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 0, 255), 2)
 
 
                     # 系统状态机 (校准态 vs 监控态)

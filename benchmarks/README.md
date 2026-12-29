@@ -9,7 +9,7 @@
 | 文件 | 作用 |
 |---|---|
 | `record_video.py` | 用摄像头录约 5 分钟的测试视频，按提示依次做出各种状态 |
-| `build_cache.py` | 对视频跑一遍 MediaPipe 和 YOLO，逐帧缓存关键点与表情概率 |
+| `build_cache.py` | 对视频跑一遍 MediaPipe 和表情模型，逐帧缓存关键点与表情概率 |
 | `bench_realtime.py` | 上课时持续发生的开销：每帧处理链路、课程记录（SQLite）、界面线程 |
 | `bench_report.py` | 课后报告页的一次性开销：读一节课、问题时段、文字反馈、汇总、CSV 导出、页面显示 |
 | `summarize.py` | 把一台机器的结果汇总成 `results/<机器>/summary.md` |
@@ -31,7 +31,7 @@ python benchmarks/record_video.py
 python benchmarks/build_cache.py
 ```
 
-需要 `weights/best.pt`。
+需要 `weights/micro_noattn_final@128.onnx`。
 
 ```bash
 python benchmarks/bench_realtime.py --scope exclude --pace realtime
@@ -57,13 +57,13 @@ python benchmarks/summarize.py
 
 ### 在 Windows 低配机上
 
-1. 按 `requirements.txt` 准备 Python 3.10 环境，并放好 `weights/best.pt`。
+1. 按 `requirements.txt` 准备 Python 3.10 环境，并放好 `weights/micro_noattn_final@128.onnx`。
 2. 把 Mac 上的 `benchmarks/data/` 整个复制过去，包括视频和缓存，用 U 盘等方式，**不要经过 git**。两台机器用同一份输入，结果才能直接比较。
 3. 从上面的第 3 步（`bench_realtime.py`）开始执行。结果会写到 `results/Windows-<CPU 型号>/`。
 
 ### 「都包含」口径
 
-正式实测要等 #26 的 4 类模型就绪。在那之前只能试跑，结果不保存：
+先试跑，结果不保存：
 
 ```bash
 python benchmarks/bench_realtime.py --scope include --smoke 60
@@ -96,7 +96,7 @@ python benchmarks/bench_realtime.py --scope include --pace max --final-model
 - **运行的是真实的程序**：`MonitorInterface` 和 `CameraThread` 都真实运行，信号经过真实的跨线程队列到达界面线程，界面真实刷新。只替换以下几处：
   - **摄像头**：换成回放视频的 `ReplayCapture`。
   - **「都排除」口径下的 MediaPipe**：不构建 FaceMesh 的计算图，`face_mesh.process` 直接返回缓存的关键点。
-  - **「都排除」口径下的表情分类器**：换成读取缓存的概率，不导入 ultralytics 和 torch（结果里有「已导入 torch」一项可以核对）。
+  - **「都排除」口径下的表情分类器**：换成读取缓存的概率，不加载模型。人脸对齐在 `process_frame` 内，仍是真实代码。
   
   关键点之后的步骤全部是真实代码：几何计算、画网格、注意力规则、课程记录、界面刷新。
 - **分步计时**：给这些函数套上计时，记录墙上时间和本线程的 CPU 时间：

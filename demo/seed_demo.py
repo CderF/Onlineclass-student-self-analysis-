@@ -28,12 +28,12 @@ DT = 1.0 / FPS
 CALIBRATION_SECONDS = 3.0
 RESUME_WARMUP_SECONDS = 1.0
 
-# 7 类表情的顺序与 AttentionAnalyzer.EMOTION_IDX 相同：Anger, Disgust, Fear, Happy, Neutral, Sad, Surprise
+# 顺序与 attention_rules.COGNITIVE_STATES 相同：Confusion, Distraction, Happiness, Neutral
 EMOTIONS = {
-    "neutral":    [0.03, 0.02, 0.02, 0.18, 0.62, 0.08, 0.05],
-    "understand": [0.02, 0.01, 0.01, 0.60, 0.28, 0.03, 0.05],
-    "doubt":      [0.24, 0.04, 0.05, 0.04, 0.20, 0.23, 0.20],
-    "bored":      [0.06, 0.52, 0.03, 0.02, 0.22, 0.12, 0.03],
+    "neutral":    [0.10, 0.12, 0.08, 0.70],
+    "happy":      [0.04, 0.03, 0.70, 0.23],
+    "confused":   [0.65, 0.10, 0.03, 0.22],
+    "distracted": [0.08, 0.65, 0.03, 0.24],
 }
 
 
@@ -161,45 +161,45 @@ LA = "線形代数"
 
 LESSONS = [
     Lesson(datetime(2026, 11, 20, 13, 0), DS, [[
-        S(240), S(150, "understand"), S(40, head="down"), S(300), S(120, "understand"), S(350),
+        S(240), S(150, "happy"), S(40, head="down"), S(300), S(120, "happy"), S(350),
     ]]),
     Lesson(datetime(2026, 11, 24, 10, 40), LA, [[
-        S(200), S(210, "doubt"), S(180), S(110, "understand"), S(200),
+        S(200), S(210, "confused"), S(180), S(110, "happy"), S(200),
     ]]),
     Lesson(datetime(2026, 11, 27, 13, 0), DS, [[
-        S(300), S(120, "understand"), S(420), S(220, eyes="drowsy"), S(140),
+        S(300), S(120, "happy"), S(420), S(220, eyes="drowsy"), S(140),
     ]]),
     Lesson(datetime(2026, 12, 1, 10, 40), LA, [[
-        S(180), S(240, "doubt"), S(300),
+        S(180), S(240, "confused"), S(300),
     ]], interrupted=True),
     Lesson(datetime(2026, 12, 4, 19, 30), None, [[
-        S(240), S(90, face=False), S(270, "understand"),
+        S(240), S(90, face=False), S(270, "happy"),
     ]]),
     Lesson(datetime(2026, 12, 11, 13, 0), DS, [[
-        S(260), S(180, "understand"), S(300), S(130, "doubt"), S(330),
+        S(260), S(180, "happy"), S(300), S(130, "confused"), S(330),
     ]]),
     # 本次演示的主角：40 分钟，含暂停；各种状态、警报与三类问题时段都会出现
     Lesson(datetime(2026, 12, 18, 13, 0), DS, [
         [
             S(300),                              # 0:00 普通听讲
-            S(120, "understand"),                # 5:00 理解
+            S(120, "happy"),                # 5:00 愉悦
             S(50, head="down"),                  # 7:00 低头记笔记（低头前分数高 → ノート記録中）
             S(3, head="down", face=False),       # 7:50 低头时脸短暂被挡住（5 秒内 → 仍算记笔记）
             S(7, head="down"),
             S(120),                              # 8:00
-            S(200, "doubt"),                     # 10:00 疑问集中 → 理解不足の可能性
-            S(140, "understand"), S(200),        # 13:20
+            S(200, "confused"),                     # 10:00 困惑集中 → 理解不足の可能性
+            S(140, "happy"), S(200),        # 13:20
             S(240, eyes="drowsy"),               # 19:00 困倦 → 疲労（疲劳警报）
-            S(90, "bored"),                      # 23:00 厌烦，分数下降
-            S(70, "bored", head="down"),         # 24:30 长时间低头且分数低 → 注意散漫（警报）
+            S(90, "distracted"),                      # 23:00 表情分心，分数下降
+            S(70, "distracted", head="down"),         # 24:30 长时间低头且分数低 → 注意散漫（警报）
             S(60, head="down", face=False),      # 25:40 低头后脸丢失超过 5 秒 → 顔未検出（警報）
             S(80),                               # 26:40 恢复
         ],                                       # 28:00 暂停 5 分钟（休息）
         [
-            S(180, "understand"),                # 28:00 继续
+            S(180, "happy"),                # 28:00 继续
             S(150, face=False),                  # 31:00 离开座位 → 離席中，超过 2 分钟 → 不在（警报）
             S(150),                              # 33:30 回来
-            S(240, "understand"),                # 36:00 理解，到 40:00 结束
+            S(240, "happy"),                # 36:00 愉悦，到 40:00 结束
         ],
     ]),
 ]

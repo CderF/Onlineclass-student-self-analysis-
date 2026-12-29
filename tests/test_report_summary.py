@@ -28,7 +28,7 @@ def lesson(db, conn, start, seconds, name=None, score=80, away=(), doubt=(), fin
         is_away = any(a <= i < b for a, b in away)
         is_doubt = any(a <= i < b for a, b in doubt)
         rec.add_frame(frame(score=score, spatial="away" if is_away else "normal", has_face=not is_away,
-                            cognitive=None if is_away else ("Doubt" if is_doubt else "Neutral")), start + i)
+                            cognitive=None if is_away else ("Confusion" if is_doubt else "Neutral")), start + i)
     rec.close(start + seconds)
     if finish:
         session_store.finish_session(conn, sid, start + seconds)

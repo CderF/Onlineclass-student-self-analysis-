@@ -9,7 +9,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-# ExpressionClassifier 以相对路径加载 weights/best.pt，测试统一在仓库根目录运行
+# ExpressionClassifier 以相对路径加载 weights/ 下的模型，测试统一在仓库根目录运行
 os.chdir(ROOT)
 
 
@@ -29,8 +29,9 @@ def isolated_db(tmp_path, monkeypatch):
     return path
 
 
-HAS_WEIGHTS = (ROOT / "weights" / "best.pt").exists()
-needs_weights = pytest.mark.skipif(not HAS_WEIGHTS, reason="需要本地权重 weights/best.pt")
+WEIGHTS = "weights/micro_noattn_final@128.onnx"
+HAS_WEIGHTS = (ROOT / WEIGHTS).exists()
+needs_weights = pytest.mark.skipif(not HAS_WEIGHTS, reason=f"需要本地权重 {WEIGHTS}")
 
 
 class FakeCapture:

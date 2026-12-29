@@ -27,7 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-os.chdir(ROOT)  # ExpressionClassifier 以相对路径加载 weights/best.pt
+os.chdir(ROOT)  # ExpressionClassifier 以相对路径加载 weights/ 下的模型
 
 failures = []
 TABLES = ("samples", "events", "pauses")

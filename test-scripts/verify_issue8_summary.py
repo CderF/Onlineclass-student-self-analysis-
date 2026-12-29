@@ -25,7 +25,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-os.chdir(ROOT)  # ExpressionClassifier 以相对路径加载 weights/best.pt
+os.chdir(ROOT)  # ExpressionClassifier 以相对路径加载 weights/ 下的模型
 
 failures = []
 CATS = ("doubt", "fatigue", "distraction")
@@ -67,7 +67,7 @@ def seed(db: Path, n: int, minutes: int, rng: random.Random, start: float):
         away_at = rng.sample(range(0, minutes * 60 - 60), 2)
         for i in range(minutes * 60):
             if rng.random() < 0.01:
-                cog = rng.choice(["Understand", "Neutral", "Doubt", "Doubt"])
+                cog = rng.choice(["Happiness", "Neutral", "Confusion", "Confusion"])
             if rng.random() < 0.005:
                 fat = rng.uniform(0.0, 0.7)
             away = any(a <= i < a + rng.choice([15, 25]) for a in away_at)

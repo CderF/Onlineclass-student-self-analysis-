@@ -25,7 +25,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-os.chdir(ROOT)  # ExpressionClassifier 以相对路径加载 weights/best.pt
+os.chdir(ROOT)  # ExpressionClassifier 以相对路径加载 weights/ 下的模型
 
 from app.problem_segments import DEFAULT_CONFIG, DISTRACTION, DOUBT, FATIGUE, detect  # noqa: E402
 
@@ -76,7 +76,7 @@ def reference(samples, events, pauses, cfg=DEFAULT_CONFIG):
     def doubt(t):
         w = window(t, cfg.doubt_window)
         valid = [s for s in w if s["cognitive_state"] is not None]
-        return len(valid) >= cfg.doubt_min_valid and sum(s["cognitive_state"] == "Doubt" for s in valid) / len(valid) >= cfg.doubt_ratio
+        return len(valid) >= cfg.doubt_min_valid and sum(s["cognitive_state"] == "Confusion" for s in valid) / len(valid) >= cfg.doubt_ratio
 
     def fatigue(t):
         w = window(t, cfg.fatigue_window)
@@ -115,7 +115,7 @@ def random_lesson(rng):
         elif r < 0.006:                                # 时间轴空缺
             t += rng.randint(1, 20)
         if rng.random() < 0.03:
-            cog = rng.choice(["Understand", "Neutral", "Doubt", "Doubt", "Disgust", None])
+            cog = rng.choice(["Happiness", "Neutral", "Confusion", "Confusion", "Distraction", None])
         if rng.random() < 0.02:
             fat = min(1.0, max(0.0, fat + rng.uniform(-0.4, 0.4)))
         samples.append({"t": t, "cognitive_state": cog, "fatigue_index": fat, "spatial_state": "normal"})
@@ -191,7 +191,7 @@ def performance():
     print("\n[2] 性能")
     rng = random.Random(70)
     for minutes in (90, 180):
-        samples = [{"t": t, "cognitive_state": rng.choice(["Doubt", "Neutral", None]), "fatigue_index": rng.random(),
+        samples = [{"t": t, "cognitive_state": rng.choice(["Confusion", "Neutral", None]), "fatigue_index": rng.random(),
                     "spatial_state": "normal"} for t in range(minutes * 60)]
         events = [{"kind": "spatial", "type": "away", "t_start": float(t), "t_end": float(t + 15), "wall_start": 0.0}
                   for t in range(0, minutes * 60, 200)]
@@ -203,7 +203,7 @@ def performance():
 
 # ------------------------------------------------------------------ 3–4. 真实窗口
 def seed(db: Path):
-    """60 分钟：疑問 10–15 分、疲劳 25–31 分、离席 40–41 分、注意散漫 50–51:40；20 分处暂停 2 分钟"""
+    """60 分钟：困惑 10–15 分、疲劳 25–31 分、离席 40–41 分、注意散漫 50–51:40；20 分处暂停 2 分钟"""
     from app import session_store
     from app.attention_rules import AnalysisResult
     from app.session_recorder import SessionRecorder
@@ -222,7 +222,7 @@ def seed(db: Path):
             paused = True
         spatial = "away" if 2400 <= t < 2460 else ("distracted" if 3000 <= t < 3100 else "normal")
         no_face = spatial == "away"
-        cog = None if no_face else ("Doubt" if 600 <= t < 900 else rng.choice(["Understand", "Neutral", "Neutral"]))
+        cog = None if no_face else ("Confusion" if 600 <= t < 900 else rng.choice(["Happiness", "Neutral", "Neutral"]))
         rec.add_frame(AnalysisResult(
             score=int(25 if no_face else 60 + 10 * math.sin(t / 300) + rng.uniform(-3, 3)), status_text="", alert=None,
             has_face=not no_face, cognitive_state=cog, fatigue_index=0.6 if 1500 <= t < 1860 else 0.1,
@@ -316,7 +316,7 @@ def in_window(db: Path, shot_dir: Path):
     problems = report_data.load_session(conn, long_id)["problems"]
     conn.close()
     cats = sorted(p["category"] for p in problems)
-    check("示例课程检出 4 个时段（疑問、疲劳、离席、注意散漫）",
+    check("示例课程检出 4 个时段（困惑、疲劳、离席、注意散漫）",
           cats == sorted([DOUBT, FATIGUE, DISTRACTION, DISTRACTION]),
           ", ".join(f"{LABELS[p['category']]} {p['start']:.0f}–{p['end']:.0f}s" for p in problems))
 

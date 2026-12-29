@@ -15,8 +15,8 @@ _Avoid_：日志、异常
 
 ## 指标
 
-**认知状态**：每帧得到的 4 个学习状态标签之一——Understand / Doubt / Neutral / Disgust。由表情概率映射而来；RAF-DB 的 7 类（Anger、Happy 等）称为「表情」，不是认知状态。
-_Avoid_：情绪、学习感情（论文日语原文「学習感情」仅在论文中使用）、Disgusted
+**认知状态**：每帧得到的 4 个学习状态标签之一——Confusion（困惑）/ Distraction（分心）/ Happiness（愉悦）/ Neutral（中性），即表情模型的 4 个类别取 3 秒平均后概率最大的一个。Distraction 只表示表情看起来分心，与空间状态 `distracted`（长时低头且低头前分数低）不是一回事，界面上写作「注意散漫（表情）」。
+_Avoid_：情绪、学习感情（论文日语原文「学習感情」仅在论文中使用）、Understand / Doubt / Disgust（7 类模型时期的旧标签）
 
 **疲劳指数**：0–1 的连续值，由 8 秒窗口内的 PERCLOS、眨眼、哈欠、困倦性点头频率加权得到（公式见 `README.md`）。
 _Avoid_：疲劳度、perclos_val（代码变量名，实际含义是疲劳指数而不只是 PERCLOS）
@@ -29,7 +29,7 @@ _Avoid_：状态文字（`status_text` 只用于显示，不作为数据）
 
 ## 分析
 
-**问题时段**：报告中被高亮的时间区间，分三类——可能没听懂（Doubt 集中）、疲劳、分心 / 离席。
+**问题时段**：报告中被高亮的时间区间，分三类——可能没听懂（Confusion 集中）、疲劳、分心 / 离席。
 _Avoid_：理解瓶颈（只是三类中的一类，不代指全部）
 
 ## 效果评估（`docs/evaluation-plan.md`）

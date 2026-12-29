@@ -2,10 +2,15 @@ import numpy as np
 import pytest
 
 from app import attention_rules
-from app.attention_rules import AttentionAnalyzer
+from app.attention_rules import COGNITIVE_STATE_LABELS_JA, COGNITIVE_STATES, AttentionAnalyzer
 
-NEUTRAL = np.zeros(7)
-NEUTRAL[4] = 1.0
+
+
+def one_hot(state):
+    return np.eye(len(COGNITIVE_STATES))[COGNITIVE_STATES.index(state)]
+
+
+NEUTRAL = one_hot("Neutral")
 NO_FACE = (None, None, None, None, None)
 
 
@@ -117,9 +122,36 @@ def test_no_face_frames_have_no_cognitive_state(clock):
     assert not r.has_face and r.cognitive_state is None
 
 
-def test_cognitive_state_uses_disgust_label(clock):
+# 疲劳指数为 0 时：56.25 + 43.75 × 分值（喜悦 1.0、困惑 0.7、中性 0.5、分心 0.1），取整
+@pytest.mark.parametrize("index, state, score", [
+    (0, "Confusion", 86), (1, "Distraction", 60), (2, "Happiness", 100), (3, "Neutral", 78),
+])
+def test_model_class_becomes_cognitive_state(clock, index, state, score):
     a = AttentionAnalyzer()
-    disgust = np.zeros(7)
-    disgust[a.EMOTION_IDX["Disgust"]] = 1.0
-    r = a.process_frame(disgust, 0.3, 0.1, 0.0, 0.0)
-    assert r.cognitive_state == "Disgust"
+    r = a.process_frame(np.eye(4)[index], 0.3, 0.1, 0.0, 0.0)
+    assert (r.cognitive_state, r.score) == (state, score)
+    assert r.status_text == f"認知状態：{COGNITIVE_STATE_LABELS_JA[state]}"
+
+
+def test_cognitive_state_uses_3s_average(clock):
+    a = AttentionAnalyzer()
+    feed(a, clock, 2, one_hot("Happiness"), 0.3, 0.1, 0.0, 0.0)
+    # 单帧误判不改变状态；持续足够久后才改变
+    assert a.process_frame(one_hot("Confusion"), 0.3, 0.1, 0.0, 0.0).cognitive_state == "Happiness"
+    feed(a, clock, 3, one_hot("Confusion"), 0.3, 0.1, 0.0, 0.0)
+    assert a.process_frame(one_hot("Confusion"), 0.3, 0.1, 0.0, 0.0).cognitive_state == "Confusion"
+
+
+def test_yawn_and_long_eye_closure_count_as_neutral(clock):
+    yawn = AttentionAnalyzer().process_frame(one_hot("Happiness"), 0.3, 0.8, 0.0, 0.0)
+    assert yawn.cognitive_state == "Neutral"
+
+    a = AttentionAnalyzer()
+    assert a.process_frame(one_hot("Confusion"), 0.1, 0.1, 0.0, 0.0).cognitive_state == "Confusion"  # 普通眨眼
+    feed(a, clock, 6, one_hot("Confusion"), 0.1, 0.1, 0.0, 0.0)                                       # 闭眼超过 2 秒
+    assert a.process_frame(one_hot("Confusion"), 0.1, 0.1, 0.0, 0.0).cognitive_state == "Neutral"
+
+
+def test_wrong_number_of_classes_is_an_error(clock):
+    with pytest.raises(ValueError, match="7 类"):
+        AttentionAnalyzer().process_frame(np.eye(7)[4], 0.3, 0.1, 0.0, 0.0)

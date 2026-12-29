@@ -27,7 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-os.chdir(ROOT)  # ExpressionClassifier 以相对路径加载 weights/best.pt
+os.chdir(ROOT)  # ExpressionClassifier 以相对路径加载 weights/ 下的模型
 
 failures = []
 ACCENT = (0x00, 0x9F, 0xAA)
@@ -71,7 +71,7 @@ def seed(db: Path):
             score = 25 if is_away else 70 + 15 * math.sin(t / 400) - 10 * t / (minutes * 60) + rng.uniform(-5, 5)
             rec.add_frame(AnalysisResult(
                 score=int(max(0, min(100, score))), status_text="", alert=None, has_face=not is_away,
-                cognitive_state=None if is_away else rng.choice(["Understand", "Neutral", "Neutral", "Doubt"]),
+                cognitive_state=None if is_away else rng.choice(["Happiness", "Neutral", "Neutral", "Confusion"]),
                 fatigue_index=min(1.0, t / (minutes * 60)), spatial_state="away" if is_away else "normal",
                 delta_pitch=None if is_away else rng.uniform(-3, 3), delta_yaw=None if is_away else rng.uniform(-3, 3),
             ), wall)

@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from tests.conftest import needs_weights
+from tests.conftest import WEIGHTS, needs_weights
 from tests.test_recording_flow import CALIBRATION_WAIT_MS, db_rows, monitor, wait  # noqa: F401
 
 
@@ -90,7 +90,7 @@ def test_classifier_load_failure_alerts_and_keeps_monitoring(monitor, fake_camer
     monitor._on_start_clicked()
     monitor.camera_thread.update_score_signal.connect(scores.append)
     wait(CALIBRATION_WAIT_MS + 1500)
-    assert [a[0] for a in alerts] == ["モデルエラー"] and "weights/best.pt" in alerts[0][1]
+    assert [a[0] for a in alerts] == ["モデルエラー"] and WEIGHTS in alerts[0][1]
     assert "モデルエラー" not in [a[0] for a in alerts.transient]
     assert len(scores) > 10                           # 画面与分数照常更新
     sid = monitor.camera_thread.session_id

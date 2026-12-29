@@ -65,13 +65,12 @@ def scenario(tmp: Path):
 def _scenario(db, conn, clock):
     fps = 15
     dt = 1.0 / fps
-    neutral = np.zeros(7); neutral[4] = 1.0
-    doubt = np.zeros(7); doubt[0] = 0.6; doubt[5] = 0.4  # Anger + Sad → Doubt
+    confusion, _, _, neutral = np.eye(4)  # 顺序见 attention_rules.COGNITIVE_STATES
 
     # (时长秒, 帧输入)；None 表示暂停这么久
     plan = [
         (40, (neutral, 0.3, 0.1, 0.0, 0.0)),
-        (20, (doubt, 0.3, 0.1, 0.0, 0.0)),
+        (20, (confusion, 0.3, 0.1, 0.0, 0.0)),
         (18, (neutral, 0.3, 0.1, -30.0, 0.0)),   # 低头 18 秒 → head_down → taking_notes
         (10, (neutral, 0.3, 0.1, 0.0, 0.0)),
         ("pause", 300),                           # 暂停 5 分钟
@@ -133,7 +132,7 @@ def _scenario(db, conn, clock):
     states_seen = {r["spatial_state"] for r in rows}
     check("场景中的空间状态都被记录", {"normal", "head_down", "taking_notes", "away", "absent"} <= states_seen,
           ", ".join(sorted(states_seen)))
-    check("认知状态出现 Doubt", any(r["cognitive_state"] == "Doubt" for r in rows))
+    check("认知状态出现 Confusion", any(r["cognitive_state"] == "Confusion" for r in rows))
 
     events = [dict(r) for r in conn.execute(
         "SELECT * FROM events WHERE session_id = ? AND kind = 'spatial' ORDER BY t_start", (session_id,))]

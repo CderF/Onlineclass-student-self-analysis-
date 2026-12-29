@@ -1,5 +1,5 @@
 """
-三类问题时段的判定（术语见 GLOSSARY.md「问题时段」）：可能没听懂（Doubt 集中）、疲劳、分心 / 离席。
+三类问题时段的判定（术语见 GLOSSARY.md「问题时段」）：可能没听懂（Confusion 集中）、疲劳、分心 / 离席。
 阈值与窗口长度是初始值，集中在 ProblemConfig，实验后调整（docs/self-analysis-requirements.md 待定项）。
 所有判定都在暂停处断开：窗口不跨暂停，时段也不跨暂停合并。
 """
@@ -17,7 +17,7 @@ Row = Dict[str, Any]
 
 @dataclass(frozen=True)
 class ProblemConfig:
-    # 可能没听懂：以每秒为中心的窗口内，有认知状态的秒数够多，且其中「疑問」占比达到阈值
+    # 可能没听懂：以每秒为中心的窗口内，有认知状态的秒数够多，且其中「困惑」占比达到阈值
     doubt_window: int = 60
     doubt_min_valid: int = 30
     doubt_ratio: float = 0.4
@@ -84,7 +84,7 @@ def _centered_counts(values: List[float], window: int) -> List[tuple]:
 
 def _doubt_marks(seg: List[Row], config: ProblemConfig) -> List[bool]:
     valid = _centered_counts([1.0 if s["cognitive_state"] is not None else 0.0 for s in seg], config.doubt_window)
-    doubt = _centered_counts([1.0 if s["cognitive_state"] == "Doubt" else 0.0 for s in seg], config.doubt_window)
+    doubt = _centered_counts([1.0 if s["cognitive_state"] == "Confusion" else 0.0 for s in seg], config.doubt_window)
     return [v >= config.doubt_min_valid and d / v >= config.doubt_ratio for (v, _), (d, _) in zip(valid, doubt)]
 
 

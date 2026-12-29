@@ -3,6 +3,8 @@ import math
 import numpy as np
 import mediapipe as mp
 
+from app.yolo_inference import align_face
+
 
 class FaceMeshInference:
     """使用 MediaPipe 提取面部特征，计算 EAR、MAR，并解算头部 3D 姿态 (Pitch, Yaw, Roll)"""
@@ -23,6 +25,8 @@ class FaceMeshInference:
         self.LEFT_EYE = [33, 160, 158, 133, 153, 144]
         self.RIGHT_EYE = [362, 385, 387, 263, 373, 380]
         self.MOUTH_INNER = [78, 308, 13, 14]
+        self.LEFT_IRIS, self.RIGHT_IRIS = 468, 473
+        self.MOUTH_CENTER = [61, 291, 13, 14]  # 平均值作为嘴部中心，用于人脸对齐
 
         # 预定义的 3D 面部通用模型关键点 (XYZ 坐标)
         # 选择 6 个最具代表性的锚点：鼻尖、下巴、左右眼角、左右嘴角
@@ -56,6 +60,13 @@ class FaceMeshInference:
         h = self._euclidean_distance(pts[0], pts[1])
         if h == 0: return 0
         return v / h
+
+    def _alignment_points(self, landmarks, img_w, img_h):
+        """人脸对齐用的 3 个点（像素坐标）：两眼虹膜中心、嘴部中心"""
+        def pt(i):
+            return landmarks.landmark[i].x * img_w, landmarks.landmark[i].y * img_h
+
+        return np.array([pt(self.LEFT_IRIS), pt(self.RIGHT_IRIS), np.mean([pt(i) for i in self.MOUTH_CENTER], axis=0)])
 
     # PnP 头部姿态解算
     def estimate_head_pose(self, landmarks, img_w, img_h):
@@ -130,12 +141,13 @@ class FaceMeshInference:
         rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         results = self.face_mesh.process(rgb_frame)
 
-        # 网格只画在显示副本上，原始 frame 保持干净，供 YOLO 裁切使用
+        # 网格只画在显示副本上，原始 frame 保持干净，供表情模型对齐人脸使用
         display_frame = frame.copy()
 
         ear, mar = None, None
         pitch, yaw, roll = None, None, None
-        bbox = None  # 用于存放人脸边界框 (x_min, y_min, x_max, y_max)
+        bbox = None  # 人脸边界框 (x_min, y_min, x_max, y_max)，只用于画面显示
+        aligned_face = None  # 对齐后的人脸，送入表情模型
 
         if results.multi_face_landmarks:
             landmarks = results.multi_face_landmarks[0]
@@ -162,6 +174,7 @@ class FaceMeshInference:
             mar = self._calculate_mar(self.MOUTH_INNER, landmarks, img_w, img_h)
 
             pitch, yaw, roll = self.estimate_head_pose(landmarks, img_w, img_h)
+            aligned_face = align_face(frame, self._alignment_points(landmarks, img_w, img_h))
 
             # 计算人脸边界框 (Bounding Box)
             # 提取所有关键点的 x, y 坐标
@@ -172,7 +185,7 @@ class FaceMeshInference:
             x_min, x_max = int(min(x_coords) * img_w), int(max(x_coords) * img_w)
             y_min, y_max = int(min(y_coords) * img_h), int(max(y_coords) * img_h)
 
-            # 以长边为基准四周各外扩 20% 构成正方形框：YOLO 分类预处理为短边缩放+中心裁剪，非正方形输入会丢失上下区域
+            # 以长边为基准四周各外扩 20% 构成正方形框
             cx = (x_min + x_max) / 2
             cy = (y_min + y_max) / 2
             side = max(x_max - x_min, y_max - y_min) * 1.4
@@ -204,4 +217,4 @@ class FaceMeshInference:
         else:
             self.smoothed_bbox = None
 
-        return ear, mar, pitch, yaw, roll, bbox, display_frame
+        return ear, mar, pitch, yaw, roll, bbox, aligned_face, display_frame

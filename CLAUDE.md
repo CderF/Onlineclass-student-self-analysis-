@@ -11,15 +11,15 @@ Research prototype for a paper (student self-analysis of engagement in online cl
 ## Environment & commands
 
 - Python env: conda env `demo` (Python 3.10) at `~/Documents/Code/miniconda3/envs/demo/bin/python`. The interpreter path is machine-specific and is not committed: select it once in your editor (VS Code: *Python: Select Interpreter*) or set `python.defaultInterpreterPath` in your own user settings. The base `python3` on PATH is 3.13 and lacks the deps.
-- Pinned in that env: `mediapipe 0.9.2.1` (code uses the legacy `mp.solutions.face_mesh` API), `ultralytics 8.4.19`.
+- Pinned in that env: `mediapipe 0.9.2.1` (code uses the legacy `mp.solutions.face_mesh` API). `ultralytics` / `torch` are not imported by the app any more (#26); tests and verification scripts use the sample image shipped with `ultralytics`, and `verify_issue26` compares the ONNX model with the `.pt`.
 - Report page stack (`docs/adr/0001-qt-echarts-report.md`): `PyQtWebEngine 5.15.7` with `PyQtWebEngine-Qt5==5.15.17`, which must match `PyQt5-Qt5`. ECharts 6.1.0 is vendored at `app/view/web/vendor/echarts/` and loaded from disk, never from a CDN. Import `PyQt5.QtWebEngineWidgets` before the `QApplication` is created.
 - The UI language is Japanese. The font is `Hiragino Sans`, set both via `app.setFont` and via qfluentwidgets `setFontFamilies` in `main.py`. PingFang SC would render Japanese kanji with Chinese glyph forms. Console `print`s stay in Chinese because they are developer-facing.
-- Run: `python main.py` **from the repo root**. `ExpressionClassifier` loads `weights/best.pt` via a cwd-relative path.
-- Weights are not in git (`weights/*.pt`, `*.dat`, `*.onnx` are ignored). `weights/best.pt` must exist locally. If loading fails, the classifier sets `model = None` and returns no probabilities; `CameraThread` sends a モデルエラー message on `error_signal` and keeps monitoring without expressions. `MonitorInterface.show_persistent_alert` shows it as an InfoBar that stays until the user closes it.
+- Run: `python main.py` **from the repo root**. `ExpressionClassifier` loads `weights/micro_noattn_final@128.onnx` (`yolo_inference.WEIGHTS_PATH`) via a cwd-relative path, with `cv2.dnn`.
+- Weights are not in git (`weights/*.pt`, `*.dat`, `*.onnx` are ignored). The ONNX file must exist locally (delivered in `Model_Final_result/final_onnx/`, also ignored). If loading fails or the output does not have 4 classes, the classifier sets `model = None` and returns no probabilities; `CameraThread` sends a モデルエラー message on `error_signal` and keeps monitoring without expressions. `MonitorInterface.show_persistent_alert` shows it as an InfoBar that stays until the user closes it.
 - Every issue ships with tests, starting from #4: pytest in `tests/`, plus dedicated verification scripts in `test-scripts/` (`verify_issue<N>_*.py`; see its README) for what pytest can't simulate well: real crashes, concurrency, long runs, performance.
-- Tests: run `python -m pytest` from the repo root (`tests/`, about 120 s; the `CameraThread` flow tests account for most of it and are skipped without `weights/best.pt`). `conftest.py` sets `QT_QPA_PLATFORM=offscreen`, puts the repo root on `sys.path`, and `chdir`s there. There is no linter; `python -m py_compile <files>` is the syntax check. Patterns used in the tests:
+- Tests: run `python -m pytest` from the repo root (`tests/`, about 120 s; the `CameraThread` flow tests account for most of it and are skipped without the ONNX weights). `conftest.py` sets `QT_QPA_PLATFORM=offscreen`, puts the repo root on `sys.path`, and `chdir`s there. There is no linter; `python -m py_compile <files>` is the syntax check. Patterns used in the tests:
   - Patch `attention_rules.time.time` with a fake clock to drive `AttentionAnalyzer.process_frame` through simulated seconds (`tests/test_attention_rules.py`). `attention_rules.time` is the global `time` module, so this patches `time.time` process-wide. Use `monkeypatch`, or save the real function before patching and restore it afterwards.
-  - Patch `camera_thread.cv2.VideoCapture` with a fake camera to run `CameraThread` headless (`tests/test_monitor_interface.py`). That test is skipped when `weights/best.pt` is missing.
+  - Patch `camera_thread.cv2.VideoCapture` with a fake camera to run `CameraThread` headless (`tests/test_monitor_interface.py`). That test is skipped when the ONNX weights are missing.
   - Face images: `ultralytics/assets/zidane.jpg` works if cropped to a close-up face (`[0:400, 800:1200]`; FaceMesh misses small faces). Use the shared `fake_camera` fixture in `conftest.py`; setting `show_face=False` simulates leaving the seat.
   - `MainWindow` (a `FluentWindow`) **segfaults under `QT_QPA_PLATFORM=offscreen` on macOS**, because qframelesswindow calls Cocoa directly. In pytest, test `MonitorInterface` directly, or call `MainWindow.closeEvent` on a stub. Real-window checks go in `test-scripts/` with the native platform.
   - `QTest.keyClicks` cannot type non-ASCII text. Set Japanese text directly on the widget.
@@ -28,11 +28,12 @@ Research prototype for a paper (student self-analysis of engagement in online cl
 
 ## Per-frame pipeline (spans `camera_thread.py` → `mediapipe_inference.py` → `yolo_inference.py` → `attention_rules.py`)
 
-1. **MediaPipe first**: `FaceMeshInference.process_frame(frame)` returns `ear, mar, pitch, yaw, roll, bbox, display_frame`.
-   - The mesh overlay is drawn only on `display_frame`. The original `frame` stays clean because it is what gets cropped for YOLO. Never draw on `frame` before the crop.
-   - `bbox` is a **square** (longest side × 1.4, shifted inward at image edges) with EMA smoothing. It is square because Ultralytics classify preprocessing is "resize short side → center-crop 224", which would cut off part of a non-square face crop.
+1. **MediaPipe first**: `FaceMeshInference.process_frame(frame)` returns `ear, mar, pitch, yaw, roll, bbox, aligned_face, display_frame`.
+   - The mesh overlay is drawn only on `display_frame`. The original `frame` stays clean because the aligned face is taken from it. Never draw on `frame` before that.
+   - `aligned_face` (100×100 BGR) is the model input: a similarity transform of iris centers 468 / 473 and the mouth center onto `ALIGN_TEMPLATE` (`yolo_inference.align_face`). The model was trained only on faces aligned this way, so don't change the template or the points.
+   - `bbox` (square, EMA-smoothed) is only drawn on the monitor picture.
    - Pitch is sign-flipped so that looking down is negative.
-2. **YOLO second**: `frame[bbox]` goes to `ExpressionClassifier.process_face`, which returns a 7-class probability vector.
+2. **Expression model second**: `aligned_face` goes to `ExpressionClassifier.process_face`, which returns 4 probabilities in the order of `attention_rules.COGNITIVE_STATES`.
 3. **Calibration** (in `CameraThread.run`): for the first 3 s, the median pitch/yaw becomes the per-user baseline. After that, the analyzer only receives `delta_pitch` / `delta_yaw` relative to that baseline.
 4. **`AttentionAnalyzer.process_frame`** uses three time-based deques:
    - micro, 3 s: smooths the expression probabilities.
@@ -96,7 +97,7 @@ Research prototype for a paper (student self-analysis of engagement in online cl
 
 ## Cross-file couplings to watch
 
-- **Class order**: `AttentionAnalyzer.EMOTION_IDX` hardcodes the 7-class order of the current `best.pt` (Anger, Disgust, Fear, Happy, Neutral, Sad, Surprise). Expression processing is gated on `len(all_probs) == 7`. The paper's planned model is a transfer-learned **4-class** model (Understand/Doubt/Neutral/Disgust). Swapping it in would silently skip all expression logic until the 7→4 mapping in `attention_rules.py` is replaced.
+- **Classes**: the cognitive states are the model's 4 classes. `attention_rules.COGNITIVE_STATES` holds their order (the ONNX file has no class names); scores and Japanese labels are next to it. The labels are persisted, and also appear in `session_chart.js` (`COGNITIVE`), `problem_segments.py` (`Confusion`) and `demo/seed_demo.py`. A probability vector of another length raises `ValueError`, and a model with another class count is rejected at load time. `Distraction` (expression) is not the spatial state `distracted`; it affects the score but does not create problem segments until it has been validated on public datasets.
 - **Status-text colors**: the color comes from a tone (`info` / `success` / `warning` / `danger` / `muted`) sent alongside the text, never from the text itself. `SPATIAL_STATE_TONES` in `camera_thread.py` maps each spatial state to a tone, and `MonitorInterface.STATUS_TONE_STYLES` maps each tone to a color. Status strings are display-only Japanese and can be reworded freely. `show_async_alert` uses error styling only when the alert title contains `CRITICAL`; its InfoBars disappear after 3 s. Messages the user must not miss go through `error_signal` / `show_persistent_alert` instead (`duration=-1`, closed manually).
 - **Alert rate limiting**: all alert types share one `last_alert_time` cooldown.
 - **Thread lifetime**: `CameraThread.stop()` sets the run flag and calls `wait()`. `MainWindow.closeEvent` also stops the thread, so keep `camera_thread` as the attribute name on `MonitorInterface`.

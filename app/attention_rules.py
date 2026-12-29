@@ -13,17 +13,23 @@ class AnalysisResult:
     status_text: str  # 仅用于界面显示（日语），颜色由 spatial_state 决定，不要解析文字
     alert: Optional[Tuple[str, str, str]]  # (类型, 标题, 内容)，无警报时为 None
     has_face: bool
-    cognitive_state: Optional[str]  # Understand / Doubt / Disgust / Neutral；本帧无表情结果时为 None
+    cognitive_state: Optional[str]  # COGNITIVE_STATES 之一；本帧无表情结果时为 None
     fatigue_index: float  # 疲劳指数 0-1
     spatial_state: str  # normal / head_down / taking_notes / distracted / hidden_notes / hidden_abnormal / away / absent
     delta_pitch: Optional[float]
     delta_yaw: Optional[float]
 
 
+# 认知状态 = 表情模型的 4 个类别，顺序与模型输出一致（写入数据库，改名需要迁移数据）
+COGNITIVE_STATES = ("Confusion", "Distraction", "Happiness", "Neutral")
+
 # 认知状态在界面上的日语显示名（数据中仍保存英文代码）
 COGNITIVE_STATE_LABELS_JA = {
-    "Understand": "理解", "Doubt": "疑問", "Neutral": "中立", "Disgust": "嫌悪",
+    "Confusion": "困惑", "Distraction": "注意散漫（表情）", "Happiness": "喜び", "Neutral": "中立",
 }
+
+# 各认知状态在参与度分数表情项中的分值（沿用 Shen 2022：理解 1、疑惑 0.7、中性 0.5、厌恶 0.1）
+COGNITIVE_STATE_SCORES = {"Happiness": 1.0, "Confusion": 0.7, "Neutral": 0.5, "Distraction": 0.1}
 
 
 class AttentionAnalyzer:
@@ -41,17 +47,11 @@ class AttentionAnalyzer:
         self.eyes_closed_start_time = None  # 用于记录连续闭眼的起始时间
         self.perclos_val = 0.0
 
-        # EMOTION_IDX 对应当前 best.pt（RAF-DB 7 类）；换成论文计划的 4 类迁移学习模型时需一并替换
         # 多模态融合时间戳滑动窗口（Yolo、MediaPipe疲劳检测）
-        self.micro_buffer = deque()  # 3 秒微观表情概率: (now, all_probs_clean) 需更改
+        self.micro_buffer = deque()  # 3 秒微观表情概率: (now, all_probs_clean)
         self.perclos_buffer = deque()  # 8 秒疲劳特征缓冲: (now, ear, mar, delta_pitch)
         self.macro_buffer = deque()  # 60 秒宏观离散标签: (now, state_label)
 
-        # YOLO 类别索引映射
-        self.EMOTION_IDX = {
-            'Anger': 0, 'Disgust': 1, 'Fear': 2, 'Happy': 3,
-            'Neutral': 4, 'Sad': 5, 'Surprise': 6
-        }
     # 虽然利用MediaPipe进行了眨眼 张嘴的检测但是正确率仍不可忽视 需要通过实验来验证
     # 两个不同的人 分别戴眼镜和不戴眼镜 共四种情况 进行眨眼 闭眼 张嘴模拟说话 张嘴模拟打哈欠
     def _calculate_perclos(self) -> float:
@@ -181,8 +181,10 @@ class AttentionAnalyzer:
         current_cognitive_state = None  # 本帧没有表情结果时保持 None，不当作 Neutral 记录
         spatial_state = "normal"
 
-        # 表情标签前向拦截（可删除） + 迁移学习 + 疲劳惩罚
-        if has_face and all_probs is not None and len(all_probs) == 7:
+        # 表情标签前向拦截（可删除） + 疲劳惩罚
+        if has_face and all_probs is not None:
+            if len(all_probs) != len(COGNITIVE_STATES):
+                raise ValueError(f"表情概率应为 {len(COGNITIVE_STATES)} 类，实际为 {len(all_probs)} 类")
 
             # 前向特征拦截：防止因为打哈欠或是闭眼了导致yolo误判表情，同时将误判的表情标签概率分配给Neutral
             is_yawn = (mar > 0.65)
@@ -200,10 +202,10 @@ class AttentionAnalyzer:
 
             probs_clean = np.copy(all_probs)
 
-            # 如果正在打哈欠或闭眼，强行剥夺 Happy 和 Surprise 的概率，防止 YOLO 误判
+            # 如果正在打哈欠或闭眼，整帧按 Neutral 处理，防止表情模型误判
             if is_yawn or is_blink:
-                probs_clean = np.zeros(7) # 7个概率全变
-                probs_clean[self.EMOTION_IDX['Neutral']] = 1.0
+                probs_clean = np.zeros(len(COGNITIVE_STATES))
+                probs_clean[COGNITIVE_STATES.index("Neutral")] = 1.0
 
             # 存入带时间戳的数据包裹
             self.micro_buffer.append((now, probs_clean))
@@ -215,40 +217,9 @@ class AttentionAnalyzer:
             while self.perclos_buffer and (now - self.perclos_buffer[0][0]) > 8.0:
                 self.perclos_buffer.popleft()
 
-            # 以下为 7 类 → 4 类认知状态的概率映射；接入 4 类迁移学习模型后整段改为直接使用模型输出
-            # 提取纯概率数组进行平均计算
-            probs_only = [item[1] for item in self.micro_buffer]
-            avg_probs = np.mean(probs_only, axis=0)
-
-            p_anger = avg_probs[self.EMOTION_IDX['Anger']]
-            p_disgust = avg_probs[self.EMOTION_IDX['Disgust']]
-            p_fear = avg_probs[self.EMOTION_IDX['Fear']]
-            p_happy = avg_probs[self.EMOTION_IDX['Happy']]
-            p_neutral = avg_probs[self.EMOTION_IDX['Neutral']]
-            p_sad = avg_probs[self.EMOTION_IDX['Sad']]
-            p_surprise = avg_probs[self.EMOTION_IDX['Surprise']]
-
-
-            raw_understand = 1.0 * p_happy + 0.3 * p_surprise
-            raw_doubt = 0.8 * p_anger + 0.5 * p_sad + 0.7 * p_surprise + 0.1 * p_fear
-            raw_disgusted = 1.0 * p_disgust + 0.2 * p_anger + 0.5 * p_sad + 0.1 * p_fear
-            raw_neutral = 1.0 * p_neutral
-
-            # 归一化
-            total_prob = raw_understand + raw_doubt + raw_disgusted + raw_neutral
-            if total_prob > 0:
-                p_u = raw_understand / total_prob
-                p_d = raw_doubt / total_prob
-                p_dis = raw_disgusted / total_prob
-                p_n = raw_neutral / total_prob
-            else:
-                p_u, p_d, p_dis, p_n = 0, 0, 0, 1.0
-
-            # 取最大值作为当前微观窗口的基础离散状态
-            states = ["Understand", "Doubt", "Disgust", "Neutral"]
-            fused_probs = [p_u, p_d, p_dis, p_n]
-            max_idx = np.argmax(fused_probs)
-            current_cognitive_state = states[max_idx]
+            # 3 秒窗口内的平均概率，取最大值作为当前的认知状态
+            avg_probs = np.mean([item[1] for item in self.micro_buffer], axis=0)
+            current_cognitive_state = COGNITIVE_STATES[int(np.argmax(avg_probs))]
 
             # 计算疲劳度 (Fatigue Index)
             """
@@ -285,14 +256,9 @@ class AttentionAnalyzer:
             macro_list = [item[1] for item in self.macro_buffer]
             total_frames = len(macro_list)
 
-            u_count = macro_list.count("Understand")    #理解状态
-            d_count = macro_list.count("Doubt") #疑惑状态
-            dis_count = macro_list.count("Disgust")   #厌烦状态
-            n_count = macro_list.count("Neutral")   #自然听课状态
-
             # 新策略
             perclos_score = (1.0 - self.perclos_val) * 100.0
-            emotion_score = (1.0 * u_count + 0.5 * n_count + 0.7 * d_count + 0.1 * dis_count) / total_frames * 100.0
+            emotion_score = sum(v * macro_list.count(s) for s, v in COGNITIVE_STATE_SCORES.items()) / total_frames * 100.0
             raw_score = 0.5625 * perclos_score + 0.4375 * emotion_score
 
             # 保证分数范围在0-100之间

@@ -12,8 +12,8 @@
 - 运行真实的 MonitorInterface 与 CameraThread：摄像头换成回放 benchmarks/data/session.mp4 的 ReplayCapture，
   信号经过真实的跨线程队列送到界面线程，界面真实刷新。
 - 「都排除」：FaceMesh 不构建计算图，face_mesh.process 回放缓存的关键点；表情分类器换成回放缓存的概率，
-  不导入 ultralytics / torch。关键点之后的几何计算、画网格、注意力规则、记录、界面都是真实代码。
-- 「都包含」：使用真实的 FaceMesh 与 weights/best.pt。
+  关键点之后的几何计算、人脸对齐、画网格、注意力规则、记录、界面都是真实代码。
+- 「都包含」：使用真实的 FaceMesh 与表情模型。
 - 给各环节套上计时（墙上时间 + 本线程 CPU 时间）。读帧解码与缓存回放是测量手段本身的开销，单独计时后扣除。
 - 每次测量都在新进程中进行（内存从零开始），开头 --warmup 秒（默认 5，含 3 秒校准）不计入。
 结果写到 benchmarks/results/<机器>/realtime-<口径>-<节奏>/run<k>.json 与 run<k>_frames.csv.gz、run<k>_resources.csv。
@@ -105,7 +105,7 @@ def run_once(args, out_dir: Path, run_index: int) -> dict:
     steps = MODEL_STEPS[args.scope]
     cache = None
 
-    # ---- 「都排除」：在导入 app.camera_thread 之前换掉表情分类器模块，避免导入 ultralytics / torch
+    # ---- 「都排除」：在导入 app.camera_thread 之前换掉表情分类器，不加载模型
     if args.scope == "exclude":
         cache = ReplayCache(Path(args.cache))
         if cache.meta["frames"] != n_video:
@@ -118,16 +118,13 @@ def run_once(args, out_dir: Path, run_index: int) -> dict:
 
             def process_face(self, face_img):
                 row = cache.probs[current["index"]]
-                if row[0] != row[0]:  # NaN：缓存时这一帧没有人脸框
+                if row[0] != row[0]:  # NaN：缓存时这一帧没有检测到人脸
                     return "Unknown", 0.0, None
                 k = int(row.argmax())
                 return cache.names[k], float(row[k]), row.copy()
 
-        import app
-        stub = types.ModuleType("app.yolo_inference")
-        stub.ExpressionClassifier = ReplayClassifier
-        sys.modules["app.yolo_inference"] = stub
-        app.yolo_inference = stub
+        import app.yolo_inference
+        app.yolo_inference.ExpressionClassifier = ReplayClassifier
 
     import app.camera_thread as ct
     from app import attention_rules, session_recorder
@@ -436,7 +433,7 @@ def main() -> int:
     parser.add_argument("--video", default=str(VIDEO_PATH))
     parser.add_argument("--cache", default=str(CACHE_DIR))
     parser.add_argument("--final-model", action="store_true",
-                        help="「都包含」口径的正式实测：确认 weights/best.pt 已是最终的 4 类模型（#26）")
+                        help="「都包含」口径的正式实测：确认 weights/micro_noattn_final@128.onnx 是最终的 4 类模型（#26）")
     parser.add_argument("--child", type=int, default=0, help=argparse.SUPPRESS)
     args = parser.parse_args()
 

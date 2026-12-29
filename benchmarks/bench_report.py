@@ -43,10 +43,10 @@ def seed(db: Path, rng: random.Random) -> int:
     start = time.time() - 10 * DAY
 
     def frame(i, minute, target):
-        cog, fat, spatial, face, alert = rng.choice(["Understand", "Neutral", "Neutral"]), 0.1, "normal", True, None
+        cog, fat, spatial, face, alert = rng.choice(["Happiness", "Neutral", "Neutral"]), 0.1, "normal", True, None
         if target:
             if 10 <= minute < 14:
-                cog = rng.choice(["Doubt", "Doubt", "Doubt", "Neutral"])          # 可能没听懂
+                cog = rng.choice(["Confusion", "Confusion", "Confusion", "Neutral"])          # 可能没听懂
             if 55 <= minute < 60:
                 fat = 0.5                                                          # 疲劳
                 alert = ("fatigue", "", "") if i % 600 == 0 else None

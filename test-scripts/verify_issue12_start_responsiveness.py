@@ -24,7 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-os.chdir(ROOT)  # ExpressionClassifier 以相对路径加载 weights/best.pt
+os.chdir(ROOT)  # ExpressionClassifier 以相对路径加载 weights/ 下的模型
 
 failures = []
 REAL = "--real-camera" in sys.argv
@@ -181,7 +181,7 @@ def main(db: Path):
         bars = [b for b in w.findChildren(InfoBar) if id(b) not in before and b.isVisible()]
         texts = [(b.title, b.content) for b in bars]
         w.grab().save(str(Path(tempfile.gettempdir()) / "verify_issue12_model_error.png"))
-        check("窗口里出现「モデルエラー」提示", any(t == "モデルエラー" and "weights/best.pt" in c for t, c in texts), str(texts))
+        check("窗口里出现「モデルエラー」提示", any(t == "モデルエラー" and "表情認識モデル（weights/" in c for t, c in texts), str(texts))
         QTest.qWait(3500)
         error_bars = [b for b in bars if b.title == "モデルエラー"]
         check("4 秒后提示仍在（不自动消失）", len(error_bars) == 1 and error_bars[0].isVisible())

@@ -46,24 +46,24 @@ def test_quiet_lesson_has_no_problems():
 # ---------- 可能没听懂 ----------
 
 def test_doubt_whole_lesson():
-    assert only(detect(samples(120, cognitive="Doubt"), [], []), DOUBT) == [(0.0, 120.0)]
+    assert only(detect(samples(120, cognitive="Confusion"), [], []), DOUBT) == [(0.0, 120.0)]
 
 
 def test_doubt_burst_extent_follows_centered_window():
-    # 疑問 [100,140)：以 i 为中心的 60 秒窗口 [i-30, i+30) 中疑問 ≥ 24 秒（40%）的 i 为 94..146
-    rows = samples(300, overrides={t: {"cognitive_state": "Doubt"} for t in range(100, 140)})
+    # 困惑 [100,140)：以 i 为中心的 60 秒窗口 [i-30, i+30) 中困惑 ≥ 24 秒（40%）的 i 为 94..146
+    rows = samples(300, overrides={t: {"cognitive_state": "Confusion"} for t in range(100, 140)})
     assert only(detect(rows, [], []), DOUBT) == [(94.0, 147.0)]
 
 
 def test_short_doubt_burst_is_ignored():
-    rows = samples(300, overrides={t: {"cognitive_state": "Doubt"} for t in range(100, 120)})
+    rows = samples(300, overrides={t: {"cognitive_state": "Confusion"} for t in range(100, 120)})
     assert only(detect(rows, [], []), DOUBT) == []  # 20/60 < 40%
 
 
 @pytest.mark.parametrize("doubt_per_5, hit", [(2, True), (1, False)])
 def test_doubt_ratio_threshold_inclusive(doubt_per_5, hit):
-    # 每 5 秒中 2 秒疑問 = 完整窗口内恰好 40%（含边界）；1 秒 = 20%
-    rows = samples(300, overrides={t: {"cognitive_state": "Doubt"} for t in range(300) if t % 5 < doubt_per_5})
+    # 每 5 秒中 2 秒困惑 = 完整窗口内恰好 40%（含边界）；1 秒 = 20%
+    rows = samples(300, overrides={t: {"cognitive_state": "Confusion"} for t in range(300) if t % 5 < doubt_per_5})
     marked = only(detect(rows, [], []), DOUBT)
     assert covers_interior(marked) if hit else marked == []
 
@@ -76,14 +76,14 @@ def test_doubt_needs_enough_seconds_with_cognitive_state(none_every, expected):
         overrides = {t: {"cognitive_state": None} for t in range(300) if t % 2}
     else:
         overrides = {t: {"cognitive_state": None} for t in range(300) if t % 3}
-    rows = samples(300, cognitive="Doubt", overrides=overrides)
+    rows = samples(300, cognitive="Confusion", overrides=overrides)
     assert only(detect(rows, [], []), DOUBT) == expected
 
 
 def test_seconds_without_face_do_not_count_against_doubt():
     # 离席时认知状态为空：占比只按有认知状态的秒计算
     overrides = {t: {"cognitive_state": None} for t in range(0, 300) if t % 4 == 0}
-    rows = samples(300, cognitive="Doubt", overrides=overrides)
+    rows = samples(300, cognitive="Confusion", overrides=overrides)
     assert covers_interior(only(detect(rows, [], []), DOUBT))
 
 
@@ -172,7 +172,7 @@ def test_windows_do_not_cross_pause():
 
 
 def test_doubt_window_does_not_cross_pause():
-    rows = samples(100) + samples(100, start=100, cognitive="Doubt")
+    rows = samples(100) + samples(100, start=100, cognitive="Confusion")
     assert only(detect(rows, [], [pause(99.2)]), DOUBT) == [(100.0, 200.0)]
 
 
@@ -184,12 +184,12 @@ def test_intervals_not_merged_across_pause():
 
 def test_short_segments_after_pause_handled():
     # 暂停后只有 10 秒数据：窗口截断在段内，不报错
-    rows = samples(100, cognitive="Doubt") + samples(10, start=100, cognitive="Doubt")
+    rows = samples(100, cognitive="Confusion") + samples(10, start=100, cognitive="Confusion")
     assert only(detect(rows, [], [pause(99.9)]), DOUBT) == [(0.0, 100.0)]
 
 
 def test_gap_in_timeline_splits_windows():
-    rows = samples(50, cognitive="Doubt") + samples(50, start=60)
+    rows = samples(50, cognitive="Confusion") + samples(50, start=60)
     assert only(detect(rows, [], []), DOUBT) == [(0.0, 50.0)]
 
 
@@ -197,7 +197,7 @@ def test_gap_in_timeline_splits_windows():
 
 def test_multiple_categories_sorted_and_json_ready():
     rows = samples(400, overrides={
-        **{t: {"cognitive_state": "Doubt"} for t in range(200, 300)},
+        **{t: {"cognitive_state": "Confusion"} for t in range(200, 300)},
         **{t: {"fatigue_index": 0.9} for t in range(0, 100)},
     })
     result = detect(rows, [spatial("away", 150.0, 170.0)], [])
@@ -208,13 +208,13 @@ def test_multiple_categories_sorted_and_json_ready():
 
 
 def test_overlapping_categories_reported_independently():
-    rows = samples(200, cognitive="Doubt", fatigue=0.9)
+    rows = samples(200, cognitive="Confusion", fatigue=0.9)
     result = detect(rows, [spatial("distracted", 50.0, 100.0)], [])
     assert {p["category"] for p in result} == set(CATEGORIES)
 
 
 def test_config_is_the_single_place_to_tune():
-    rows = samples(300, overrides={t: {"cognitive_state": "Doubt"} for t in range(100, 120)})
+    rows = samples(300, overrides={t: {"cognitive_state": "Confusion"} for t in range(100, 120)})
     assert only(detect(rows, [], []), DOUBT) == []
     loose = replace(DEFAULT_CONFIG, doubt_ratio=0.3, min_duration={DOUBT: 0, FATIGUE: 30, DISTRACTION: 10})
     assert only(detect(rows, [], [], loose), DOUBT) != []

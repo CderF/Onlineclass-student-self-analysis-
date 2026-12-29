@@ -28,7 +28,7 @@ FRAME_GAP_LIMIT_MS = 250     # 帧间隔底线：attention_rules.py 的 0.25 秒
 
 
 def setup_path() -> None:
-    """脚本从任何位置运行都能导入 app.*；ExpressionClassifier 以相对路径加载 weights/best.pt，因此切到仓库根目录"""
+    """脚本从任何位置运行都能导入 app.*；ExpressionClassifier 以相对路径加载 weights/ 下的模型，因此切到仓库根目录"""
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
     os.chdir(ROOT)

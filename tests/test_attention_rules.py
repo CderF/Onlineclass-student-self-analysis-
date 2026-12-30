@@ -192,6 +192,18 @@ def test_head_down_before_loss_uses_last_second(clock, scenes, state):
     assert lose_face_after(clock, *scenes).spatial_state == state
 
 
+@pytest.mark.parametrize("before, flash, state", [
+    (DOWN, UP, "hidden_notes"),    # 低头写字时脸闪现几帧、角度测成抬头：仍是低头后脸被挡住
+    (UP, DOWN, "away"),            # 离席时误检出几帧「低头」的脸：仍是离席
+])
+def test_brief_face_flash_keeps_previous_judgement(clock, before, flash, state):
+    for seconds in (0.05, 0.5):
+        assert lose_face_after(clock, (30, before), (60, NO_FACE), (seconds, flash)).spatial_state == state
+    # 回来满 1 秒后重新判断
+    other = {"hidden_notes": "away", "away": "hidden_notes"}[state]
+    assert lose_face_after(clock, (30, before), (60, NO_FACE), (2, flash)).spatial_state == other
+
+
 def test_hidden_becomes_absent_after_limit(clock):
     a = AttentionAnalyzer()
     feed(a, clock, 10, *DOWN)

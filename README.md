@@ -209,6 +209,8 @@ $$\text{Score}(t) = \text{Score}_{\text{before\_absent}} \cdot \left[1 - \left(\
 | `hidden_max_seconds` | 120 秒 | 低头后脸被挡住超过该时间，改判为 `ABSENT` | `None`：不设上限 |
 | `fatigue_hold` | 5.0 秒 | 看不到脸后疲劳度沿用旧值的时间，之后记为空 | `None`：一直沿用 |
 
+脸回来不足 `head_down_lookback` 秒又消失时（如检测闪现一帧），沿用上一次消失时的判断。
+
 已知局限：低头很快、不到约 0.8 秒脸就消失时，占比达不到 0.8，会被判为离席。
 
 ### 5. 问题时段判定（课后报告）

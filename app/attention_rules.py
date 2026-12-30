@@ -57,6 +57,7 @@ class AttentionAnalyzer:
         # 定义变量：空间姿态与物理规则参数
         self.pitch_history = deque()  # 最近 head_down_lookback 秒有脸帧的俯仰角: (now, delta_pitch)
         self.lost_while_head_down = False  # 本次脸丢失前是否在低头，丢失的瞬间判定一次
+        self.face_returned_time = None  # 上一次丢失后脸回来的时刻；还没有丢失过时为 None
         self.PITCH_DOWN_THRESH = -15.0  #低头判定角
         self.HEAD_DOWN_MAX_SECONDS = 15.0  # 超过 15 秒触发弹窗
         self.FACE_NOT_DETECTED_MAX_SECONDS = 120.0 # 超过120秒触发弹窗
@@ -190,8 +191,11 @@ class AttentionAnalyzer:
 
         return nodding_frames_count / len(self.perclos_buffer)
 
-    def _was_head_down(self) -> bool:
+    def _was_head_down(self, now: float) -> bool:
         """脸丢失的瞬间调用：丢失前是否在低头"""
+        # 脸只闪现了一下（不足 head_down_lookback 秒）：几帧不足以重新判断，沿用上一次丢失时的结论
+        if self.face_returned_time is not None and now - self.face_returned_time < self.face_loss.head_down_lookback:
+            return self.lost_while_head_down
         if not self.pitch_history:
             return False
         down = sum(1 for _, pitch in self.pitch_history if pitch < self.PITCH_DOWN_THRESH)
@@ -366,7 +370,7 @@ class AttentionAnalyzer:
             if self.face_not_detected_time is None:
                 self.face_not_detected_time = now
                 self.score_before_absent = score
-                self.lost_while_head_down = self._was_head_down()
+                self.lost_while_head_down = self._was_head_down(now)
 
             absent_duration = now - self.face_not_detected_time
             max_seconds = self.face_loss.hidden_max_seconds if self.lost_while_head_down \
@@ -421,6 +425,8 @@ class AttentionAnalyzer:
                 score = max(0, int(self.score_before_absent - current_penalty))
         else:
             # 脸一回来，秒表清零
+            if self.face_not_detected_time is not None:
+                self.face_returned_time = now
             self.face_not_detected_time = None
         return AnalysisResult(
             score=score,

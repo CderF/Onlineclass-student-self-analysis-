@@ -337,3 +337,19 @@ def test_problem_legend_toggles_row_and_shading(db, conn, open_report):
         return c.getOption().legend[0].selected;
     })()""")
     assert selected["疲労"] is False and selected["疲労指数"] is True
+
+
+def test_empty_fatigue_breaks_line_and_shows_none(db, conn, open_report):
+    """#30：看不到脸时疲劳指数为空，曲线断开，悬停提示显示「なし」"""
+    sid = session_store.create_session(conn, T0)
+    rec = SessionRecorder(sid, T0, db)
+    for t in range(12):
+        rec.add_frame(frame(fatigue=None if 4 <= t < 8 else 0.3), T0 + t)
+    rec.close(T0 + 12)
+    session_store.finish_session(conn, sid, T0 + 12)
+    report = open_report()
+    assert [p[1] for p in series(option(report), "疲労指数")[0]["data"]] == [0.3] * 4 + [None] * 4 + [0.3] * 4
+    text = js(report, """SessionChart.describeSecond({byT: new Map([[5, {t: 5, score: 70, fatigue_index: null,
+        cognitive_state: null}]]), intervals: [], alerts: [], pauses: [], problems: []}, 5)""")
+    assert "疲労指数：なし" in text and "認知状態：なし" in text
+    assert report.page.js_errors == []

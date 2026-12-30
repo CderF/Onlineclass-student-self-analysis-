@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from app import attention_rules
-from app.attention_rules import COGNITIVE_STATE_LABELS_JA, COGNITIVE_STATES, AttentionAnalyzer
+from app.attention_rules import COGNITIVE_STATE_LABELS_JA, COGNITIVE_STATES, AttentionAnalyzer, FaceLossConfig
 
 
 
@@ -99,18 +99,19 @@ def test_hidden_with_low_score_stays_abnormal(clock):
     t0 = clock.now + 0.1
     assert at(a, clock, t0).spatial_state == "hidden_notes"
     # 回归：窗口清空后曾被误判为记笔记
-    for sec in (10, 70, 130):
+    for sec in (10, 70, 119):
         r = at(a, clock, t0 + sec)
         assert r.spatial_state == "hidden_abnormal"
         assert r.score <= before.score
-    assert at(a, clock, t0 + 130).score == 0
+    r = at(a, clock, t0 + 121)
+    assert r.spatial_state == "absent" and r.score == 0
 
 
 def test_hidden_with_high_score_stays_taking_notes(clock):
     a = AttentionAnalyzer()
     feed(a, clock, 10, NEUTRAL, 0.3, 0.1, -30.0, 0.0)
     t0 = clock.now
-    for sec in (0, 10, 70, 130):
+    for sec in (0, 10, 70, 119):
         r = at(a, clock, t0 + sec)
         assert r.spatial_state == "hidden_notes" and r.score >= 60
 
@@ -155,3 +156,106 @@ def test_yawn_and_long_eye_closure_count_as_neutral(clock):
 def test_wrong_number_of_classes_is_an_error(clock):
     with pytest.raises(ValueError, match="7 类"):
         AttentionAnalyzer().process_frame(np.eye(7)[4], 0.3, 0.1, 0.0, 0.0)
+
+
+# ---------- 看不到脸时的规则（#30、#36），参数在 FaceLossConfig ----------
+
+UP = (NEUTRAL, 0.3, 0.1, 0.0, 0.0)
+DOWN = (NEUTRAL, 0.3, 0.1, -25.0, 0.0)
+DROWSY = (NEUTRAL, 0.1, 0.1, 0.0, 0.0)  # 一直闭眼：疲劳指数 0.60
+
+
+def lose_face_after(clock, *scenes, config=None, wait=30):
+    """依次输入 (秒数, 帧)，然后脸丢失 wait 秒，返回最后一帧的结果"""
+    a = AttentionAnalyzer(config) if config else AttentionAnalyzer()
+    for seconds, frame in scenes:
+        feed(a, clock, seconds, *frame, fps=20)
+    feed(a, clock, wait, *NO_FACE, fps=20)
+    return a.process_frame(*NO_FACE)
+
+
+def test_away_after_earlier_head_down(clock):
+    """#36：低过一次头、抬头听课之后离开座位，按离席处理"""
+    scenes = (3, DOWN), (300, UP)
+    assert lose_face_after(clock, *scenes).spatial_state == "away"
+    r = lose_face_after(clock, *scenes, wait=150)
+    assert (r.spatial_state, r.score) == ("absent", 0)
+
+
+@pytest.mark.parametrize("scenes, state", [
+    ([(60, UP), (5, DOWN)], "hidden_notes"),                 # 低头中丢脸
+    ([(60, UP), (5, DOWN), (0.1, UP)], "hidden_notes"),      # 丢失前有几帧误测成抬头
+    ([(60, UP), (0.3, DOWN)], "away"),                       # 起身时前倾一下
+    ([(60, UP), (5, DOWN), (0.5, UP)], "away"),              # 抬头后马上离开
+])
+def test_head_down_before_loss_uses_last_second(clock, scenes, state):
+    assert lose_face_after(clock, *scenes).spatial_state == state
+
+
+def test_hidden_becomes_absent_after_limit(clock):
+    a = AttentionAnalyzer()
+    feed(a, clock, 10, *DOWN)
+    t0 = clock.now
+    assert at(a, clock, t0).spatial_state == "hidden_notes"
+    assert at(a, clock, t0 + 120).spatial_state == "hidden_notes"
+    r = at(a, clock, t0 + 121)
+    assert (r.spatial_state, r.score, r.alert[0]) == ("absent", 0, "absence")
+
+
+def test_fatigue_unknown_while_away_and_until_recomputed(clock):
+    """#30：离席 5 秒内沿用旧值，之后为空且不弹疲劳警报；回来后重新累计 7.5 秒才有值"""
+    a = AttentionAnalyzer()
+    feed(a, clock, 12, *DROWSY)
+    a.last_alert_time = clock.now  # 冷却从离开时算起，60 秒后旧代码会在离席中弹疲劳警报
+    t0 = clock.now
+    away = []
+    for _ in range(100 * 10):
+        away.append((clock.now - t0, a.process_frame(*NO_FACE)))
+        clock.now += 0.1
+    assert all(r.fatigue_index == pytest.approx(0.60) for t, r in away if t < 4.9)
+    assert all(r.fatigue_index is None for t, r in away if t > 5.1)
+    assert [r.alert for _, r in away if r.alert] == []
+
+    back = []
+    t1 = clock.now
+    for _ in range(100):
+        back.append((clock.now - t1, a.process_frame(*UP)))
+        clock.now += 0.1
+    assert all(r.fatigue_index is None for t, r in back if t < 7.4)
+    assert all(r.fatigue_index == 0.0 for t, r in back if t > 7.6)
+
+
+def test_fatigue_survives_short_dropouts(clock):
+    """困倦时每 3 秒漏检一帧：疲劳指数照常计算"""
+    a = AttentionAnalyzer()
+    values = []
+    for _ in range(10):
+        feed(a, clock, 3, *DROWSY)
+        values.append(a.process_frame(*NO_FACE).fatigue_index)
+        clock.now += 0.1
+    assert min(values[3:]) > 0.5
+
+
+def test_hidden_score_keeps_fatigue_before_loss(clock):
+    """低头后脸被挡住：疲劳指数记为空，但分数不因此上升"""
+    a = AttentionAnalyzer()
+    for _ in range(5):                         # 每 4 秒闭眼 1 秒
+        feed(a, clock, 3, *DOWN)
+        feed(a, clock, 1, NEUTRAL, 0.1, 0.1, -25.0, 0.0)
+    before = a.process_frame(*DOWN)
+    assert 60 <= before.score < 78 and before.fatigue_index > 0.1
+    at(a, clock, clock.now)
+    r = at(a, clock, clock.now + 30)
+    assert (r.spatial_state, r.fatigue_index, r.score) == ("hidden_notes", None, before.score)
+
+
+def test_face_loss_config_is_the_single_place_to_tune(clock):
+    brief = (60, UP), (0.3, DOWN)
+    assert lose_face_after(clock, *brief, config=FaceLossConfig(head_down_lookback=0)).spatial_state == "hidden_notes"
+    any_down = FaceLossConfig(head_down_ratio=0)
+    assert lose_face_after(clock, *brief, config=any_down).spatial_state == "hidden_notes"
+    assert lose_face_after(clock, (60, UP), config=any_down).spatial_state == "away"  # 从未低头
+    no_limit = FaceLossConfig(hidden_max_seconds=None)
+    assert lose_face_after(clock, (10, DOWN), config=no_limit, wait=600).spatial_state == "hidden_notes"
+    keep = FaceLossConfig(fatigue_hold=None)
+    assert lose_face_after(clock, (12, DROWSY), config=keep, wait=100).fatigue_index == pytest.approx(0.60)

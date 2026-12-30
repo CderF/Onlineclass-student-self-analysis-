@@ -116,15 +116,16 @@ def _scenario(db, conn, clock):
     for row in rows:
         frames = buckets[row["t"]]
         states = [f.cognitive_state for f in frames if f.cognitive_state]
+        fatigues = [f.fatigue_index for f in frames if f.fatigue_index is not None]
         expect = {
             "score": sum(f.score for f in frames) / len(frames),
-            "fatigue_index": sum(f.fatigue_index for f in frames) / len(frames),
+            "fatigue_index": sum(fatigues) / len(fatigues) if fatigues else None,
             "cognitive_state": Counter(states).most_common(1)[0][0] if states else None,
             "spatial_state": frames[-1].spatial_state,
             "face_ratio": sum(f.has_face for f in frames) / len(frames),
         }
         for k, v in expect.items():
-            ok = math.isclose(row[k], v, abs_tol=1e-9) if isinstance(v, float) else row[k] == v
+            ok = row[k] is not None and math.isclose(row[k], v, abs_tol=1e-9) if isinstance(v, float) else row[k] == v
             if not ok:
                 mismatches.append((row["t"], k, row[k], v))
     check("每秒汇总与独立重算一致", not mismatches, f"{len(mismatches)} 处不一致 {mismatches[:3]}")

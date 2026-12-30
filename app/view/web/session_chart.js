@@ -100,7 +100,7 @@
     const x = ctx.byT.get(t);
     if (x) {
       lines.push(`${NAMES.score}：${Math.round(x.score)}`);
-      lines.push(`${NAMES.fatigue}：${x.fatigue_index.toFixed(2)}`);
+      lines.push(`${NAMES.fatigue}：${x.fatigue_index === null ? "なし" : x.fatigue_index.toFixed(2)}`);
       const cog = COGNITIVE.find((c) => c.code === x.cognitive_state);
       lines.push(`認知状態：${cog ? cog.label : "なし"}`);
     } else {

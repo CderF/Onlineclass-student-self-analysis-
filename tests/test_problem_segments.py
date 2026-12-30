@@ -121,6 +121,14 @@ def test_fatigue_dip_between_high_periods(dip, expected):
 
 # ---------- 分心 / 离席 ----------
 
+def test_seconds_without_fatigue_are_not_fatigue():
+    """#30：离席期间疲劳指数为空，疲劳时段止于有值的最后一秒，且不被空值拉低"""
+    away = {t: {"fatigue_index": None} for t in range(100, 200)}
+    rows = samples(300, fatigue=0.5, overrides=away)
+    assert only(detect(rows, [], []), FATIGUE) == [(0.0, 100.0), (200.0, 300.0)]
+    assert only(detect(samples(300, fatigue=None), [], []), FATIGUE) == []
+
+
 @pytest.mark.parametrize("state", ["distracted", "hidden_abnormal", "away", "absent"])
 def test_distraction_states_counted(state):
     assert only(detect(samples(100), [spatial(state, 20.5, 40.0)], []), DISTRACTION) == [(20.5, 40.0)]

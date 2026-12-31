@@ -56,6 +56,74 @@ def test_connect_rejects_newer_schema(db):
         session_store.connect(db)
 
 
+def make_v1_db(db):
+    """表结构第 1 版（fatigue_index 不允许空值），含 1 条课程记录、3 秒样本、1 个事件"""
+    import sqlite3
+    db.parent.mkdir(parents=True, exist_ok=True)
+    c = sqlite3.connect(str(db))
+    c.executescript(session_store.SCHEMA.replace("fatigue_index   REAL,", "fatigue_index   REAL NOT NULL,"))
+    c.execute("INSERT INTO sessions (started_at, ended_at, status) VALUES (?, ?, 'completed')", (T0, T0 + 3))
+    c.executemany("INSERT INTO samples VALUES (1, ?, ?, 80.5, 0.25, 'Neutral', 'normal', 1.0, -1.5, NULL, 30)",
+                  [(t, T0 + t) for t in range(3)])
+    c.execute("INSERT INTO events (session_id, kind, type, t_start, t_end, wall_start) VALUES (1, 'spatial', 'away', 1, 2, ?)", (T0 + 1,))
+    c.execute("PRAGMA user_version = 1")
+    c.commit()
+    with pytest.raises(sqlite3.IntegrityError):
+        c.execute("UPDATE samples SET fatigue_index = NULL")
+    c.close()
+
+
+def table_columns(conn, table):
+    return [tuple(r) for r in conn.execute(f"PRAGMA table_info({table})")]
+
+
+def test_migrate_v1_keeps_data_and_allows_empty_fatigue(db, tmp_path):
+    make_v1_db(db)
+    c = session_store.connect(db)
+    assert c.execute("PRAGMA user_version").fetchone()[0] == session_store.SCHEMA_VERSION
+    rows = samples(c, 1)
+    assert [r["t"] for r in rows] == [0, 1, 2]
+    assert {k: rows[1][k] for k in ("wall_time", "score", "fatigue_index", "cognitive_state", "delta_pitch", "delta_yaw",
+                                    "frame_count")} == {
+        "wall_time": T0 + 1, "score": 80.5, "fatigue_index": 0.25, "cognitive_state": "Neutral", "delta_pitch": -1.5,
+        "delta_yaw": None, "frame_count": 30}
+    assert len(events(c, 1)) == 1
+    with c:
+        c.execute("UPDATE samples SET fatigue_index = NULL WHERE t = 0")
+    # 升级后的表与新建的表相同，外键级联仍有效
+    fresh = session_store.connect(tmp_path / "fresh.db")
+    assert table_columns(c, "samples") == table_columns(fresh, "samples")
+    fresh.close()
+    assert session_store.delete_session(c, 1)
+    assert c.execute("SELECT COUNT(*) FROM samples").fetchone()[0] == 0
+    c.close()
+
+
+def test_failed_migration_leaves_database_unchanged(db, monkeypatch):
+    make_v1_db(db)
+    good = session_store.MIGRATIONS[1]
+    monkeypatch.setitem(session_store.MIGRATIONS, 1, good[:3] + ["ALTER TABLE no_such_table RENAME TO x"])
+    with pytest.raises(Exception, match="no_such_table"):
+        session_store.connect(db)
+    monkeypatch.setitem(session_store.MIGRATIONS, 1, good)
+    c = session_store.connect(db)                      # 修好后仍能从第 1 版升级，数据都在
+    assert len(samples(c, 1)) == 3
+    c.close()
+
+
+def test_every_older_version_has_a_migration():
+    assert sorted(session_store.MIGRATIONS) == list(range(1, session_store.SCHEMA_VERSION))
+
+
+def test_fatigue_averages_known_frames_only(conn, db):
+    sid = session_store.create_session(conn, T0)
+    rec = SessionRecorder(sid, T0, db)
+    for wall, fatigue in ((T0, 0.4), (T0 + 0.5, None), (T0 + 1.0, None), (T0 + 1.5, None)):
+        rec.add_frame(frame(fatigue=fatigue, has_face=False), wall)
+    rec.close(T0 + 2)
+    assert [r["fatigue_index"] for r in samples(conn, sid)] == [pytest.approx(0.4), None]
+
+
 def record_one_second(db, sid, wall=T0):
     rec = SessionRecorder(sid, wall, db)
     rec.add_frame(frame(), wall)

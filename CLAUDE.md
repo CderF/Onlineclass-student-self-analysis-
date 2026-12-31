@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Context
 
-Research prototype for a paper (student self-analysis of engagement in online classes). Everything runs locally on the learner's machine; video never leaves the device. `README.md` documents the math (formulas, thresholds, window lengths). **The code is the source of truth**: when you change a formula, weight, threshold, or window length in `app/attention_rules.py`, update the matching formula in `README.md` in the same change.
+Research prototype for a paper (student self-analysis of engagement in online classes). Everything runs locally on the learner's machine; video never leaves the device. `README.md` documents the math (formulas, thresholds, window lengths). **The code is the source of truth**: when you change a formula, weight, threshold, or window length in `app/attention_rules.py`, update the matching formula in `README.md` in the same change. Parameters and design questions that cannot be settled yet are listed in `docs/系统调整注意.md`; when one is settled, remove it there.
 
 ## Environment & commands
 
@@ -39,10 +39,10 @@ Research prototype for a paper (student self-analysis of engagement in online cl
    - micro, 3 s: smooths the expression probabilities.
    - perclos, 8 s, with a 7.5 s warm-up before the fatigue index is computed: EAR/MAR/pitch → fatigue index.
    - macro, 60 s: one cognitive-state label per frame → score.
-   After scoring, spatial rules override the score and status:
+   After scoring, spatial rules override the score and status (face-loss parameters live in `FaceLossConfig`, mirrored in the `README.md` face-loss table; change both together, and pass `AttentionAnalyzer(FaceLossConfig(...))` to compare settings):
    - head down longer than 15 s;
-   - face lost: 5 s grace period if the student was looking down beforehand, otherwise cubic decay over 120 s, then `ABSENT`.
-   It returns an `AnalysisResult` dataclass: score, `status_text` (display only), alert, `cognitive_state` (`None` when the frame has no expression result), `fatigue_index`, `spatial_state` (one of 8 codes, see `GLOSSARY.md`), deltas. Consumers other than the status label (recording, reports) must read the structured fields, never parse `status_text`.
+   - face lost: decided once, at the moment of loss, by `_was_head_down` (share of head-down frames in the last second). If the student was looking down: 5 s grace period, then `hidden_notes` / `hidden_abnormal`; otherwise cubic decay. Both become `ABSENT` after 120 s.
+   It returns an `AnalysisResult` dataclass: score, `status_text` (display only), alert, `cognitive_state` (`None` when the frame has no expression result), `fatigue_index` (`None` once the face has been lost for more than `fatigue_hold` seconds, until it is recomputed after the face returns; consumers must handle `None`), `spatial_state` (one of 8 codes, see `GLOSSARY.md`), deltas. Consumers other than the status label (recording, reports) must read the structured fields, never parse `status_text`.
 5. Results reach the UI only via the `pyqtSignal`s on `CameraThread`: pixmap, score, `(status_text, tone)`, alert.
 6. **Pause/resume** (`CameraThread.pause` / `resume`): pausing releases the camera. Resuming reopens it, keeps the calibration baseline (`is_calibrated`), and replaces the `AttentionAnalyzer`, so all windows and timers start empty.
 
@@ -54,6 +54,7 @@ Research prototype for a paper (student self-analysis of engagement in online cl
   - On `pause(wall)` it records a pause row whose `t` is the **last frame's** listening time. A segment with no frames writes no row.
   - The next recorder resumes at `floor(t) + 1`, so the timeline is continuous by construction (#15).
 - Deleted data must not stay recoverable in the files (#17). `connect()` sets `PRAGMA secure_delete = ON` explicitly, because the default depends on how SQLite was built. `delete_session` then runs `truncate_wal` (`wal_checkpoint(TRUNCATE)`), because the WAL still holds the old pages from when the data was written. If another connection still holds an older read snapshot, the truncate cannot finish; the WAL is then checkpointed and removed when the last connection closes.
+- Schema changes: bump `SCHEMA_VERSION`, edit `SCHEMA`, and add the upgrade statements to `session_store.MIGRATIONS`; `connect()` upgrades old databases in one transaction.
 - Spatial-state codes and cognitive-state labels are persisted. Renaming them requires a data migration.
 - Wiring (#4), all in `CameraThread`:
   - Models (`FaceMeshInference`, `ExpressionClassifier`) are built at the start of `run()`, on the background thread, by `_load_models` (#12). They are built once per `CameraThread`, so pause/resume reuses them; each Start builds them again, in about 40 ms. If FaceMesh fails, `run()` shows an alert and returns without opening the camera. Stopping while the models load opens no camera.

@@ -21,7 +21,7 @@ class ProblemConfig:
     doubt_window: int = 60
     doubt_min_valid: int = 30
     doubt_ratio: float = 0.4
-    # 疲劳：以每秒为中心的窗口内疲劳指数的平均值达到阈值（与 attention_rules 的疲劳警报阈值相同）
+    # 疲劳：以每秒为中心的窗口内疲劳指数（有值的秒）的平均值达到阈值（与 attention_rules 的疲劳警报阈值相同）
     fatigue_window: int = 30
     fatigue_threshold: float = 0.38
     # 分心 / 离席：这些空间状态的事件区间（低头、记笔记类不算）
@@ -89,8 +89,11 @@ def _doubt_marks(seg: List[Row], config: ProblemConfig) -> List[bool]:
 
 
 def _fatigue_marks(seg: List[Row], config: ProblemConfig) -> List[bool]:
-    sums = _centered_counts([s["fatigue_index"] for s in seg], config.fatigue_window)
-    return [total / n >= config.fatigue_threshold for total, n in sums]
+    # 看不到脸时疲劳指数为空（#30）：不计入平均，这些秒本身也不算疲劳
+    known = [s["fatigue_index"] is not None for s in seg]
+    sums = _centered_counts([s["fatigue_index"] if k else 0.0 for s, k in zip(seg, known)], config.fatigue_window)
+    counts = _centered_counts([float(k) for k in known], config.fatigue_window)
+    return [k and total / n >= config.fatigue_threshold for k, (total, _), (n, _) in zip(known, sums, counts)]
 
 
 def _marked_intervals(samples, boundaries, mark) -> List[tuple]:

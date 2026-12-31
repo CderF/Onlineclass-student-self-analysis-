@@ -79,8 +79,8 @@ def reference(samples, events, pauses, cfg=DEFAULT_CONFIG):
         return len(valid) >= cfg.doubt_min_valid and sum(s["cognitive_state"] == "Confusion" for s in valid) / len(valid) >= cfg.doubt_ratio
 
     def fatigue(t):
-        w = window(t, cfg.fatigue_window)
-        return sum(s["fatigue_index"] for s in w) / len(w) >= cfg.fatigue_threshold
+        known = [s["fatigue_index"] for s in window(t, cfg.fatigue_window) if s["fatigue_index"] is not None]
+        return by_t[t]["fatigue_index"] is not None and sum(known) / len(known) >= cfg.fatigue_threshold
 
     dist = sorted((float(e["t_start"]), float(e["t_end"] if e["t_end"] is not None else max(end, e["t_start"])))
                   for e in events if e["kind"] == "spatial" and e["type"] in cfg.distraction_states)
@@ -117,7 +117,7 @@ def random_lesson(rng):
         if rng.random() < 0.03:
             cog = rng.choice(["Happiness", "Neutral", "Confusion", "Confusion", "Distraction", None])
         if rng.random() < 0.02:
-            fat = min(1.0, max(0.0, fat + rng.uniform(-0.4, 0.4)))
+            fat = None if rng.random() < 0.2 else min(1.0, max(0.0, (fat or 0.0) + rng.uniform(-0.4, 0.4)))
         samples.append({"t": t, "cognitive_state": cog, "fatigue_index": fat, "spatial_state": "normal"})
         t += 1
     end = samples[-1]["t"] + 1 if samples else 0

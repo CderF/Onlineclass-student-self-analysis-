@@ -114,6 +114,7 @@ class SessionRecorder:
             return
         frames = self._bucket
         n = len(frames)
+        fatigues = [f.fatigue_index for f in frames if f.fatigue_index is not None]
         states = [f.cognitive_state for f in frames if f.cognitive_state is not None]
         pitches = [f.delta_pitch for f in frames if f.delta_pitch is not None]
         yaws = [f.delta_yaw for f in frames if f.delta_yaw is not None]
@@ -125,7 +126,7 @@ class SessionRecorder:
                 self._bucket_t,
                 self._bucket_wall,
                 sum(f.score for f in frames) / n,
-                sum(f.fatigue_index for f in frames) / n,
+                sum(fatigues) / len(fatigues) if fatigues else None,
                 Counter(states).most_common(1)[0][0] if states else None,  # 并列时取该秒内先出现的
                 frames[-1].spatial_state,
                 sum(1 for f in frames if f.has_face) / n,

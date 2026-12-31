@@ -14,7 +14,7 @@ class AnalysisResult:
     alert: Optional[Tuple[str, str, str]]  # (类型, 标题, 内容)，无警报时为 None
     has_face: bool
     cognitive_state: Optional[str]  # COGNITIVE_STATES 之一；本帧无表情结果时为 None
-    fatigue_index: float  # 疲劳指数 0-1
+    fatigue_index: Optional[float]  # 疲劳指数 0-1；看不到脸超过 FaceLossConfig.fatigue_hold 秒后，到重新算出之前为 None
     spatial_state: str  # normal / head_down / taking_notes / distracted / hidden_notes / hidden_abnormal / away / absent
     delta_pitch: Optional[float]
     delta_yaw: Optional[float]
@@ -32,10 +32,32 @@ COGNITIVE_STATE_LABELS_JA = {
 COGNITIVE_STATE_SCORES = {"Happiness": 1.0, "Confusion": 0.7, "Neutral": 0.5, "Distraction": 0.1}
 
 
+@dataclass(frozen=True)
+class FaceLossConfig:
+    """
+    看不到脸时的规则参数（#30、#36）。初始值是经验值，调整时只改这里和 README.md「面部丢失的判定参数」。
+    比较不同参数时传入 AttentionAnalyzer(config)，不必改默认值。
+    """
+    # 丢失前最后 head_down_lookback 秒内，低头帧占比 ≥ head_down_ratio 时，视为「低头后脸被挡住」，否则视为离席
+    # lookback = 0：只看最后一帧；ratio = 0：期间低过一次头就算
+    head_down_lookback: float = 1.0
+    head_down_ratio: float = 0.8
+    # 低头后脸被挡住超过这个秒数，改判为不在（absent）；None：不设上限
+    hidden_max_seconds: Optional[float] = 120.0
+    # 看不到脸后，疲劳指数沿用旧值的秒数，超过后输出 None；None：一直沿用旧值
+    fatigue_hold: Optional[float] = 5.0
+
+
+DEFAULT_FACE_LOSS_CONFIG = FaceLossConfig()
+
+
 class AttentionAnalyzer:
-    def __init__(self):
+    def __init__(self, face_loss: FaceLossConfig = DEFAULT_FACE_LOSS_CONFIG):
+        self.face_loss = face_loss
         # 定义变量：空间姿态与物理规则参数
-        self.last_known_pitch = 0
+        self.pitch_history = deque()  # 最近 head_down_lookback 秒有脸帧的俯仰角: (now, delta_pitch)
+        self.lost_while_head_down = False  # 本次脸丢失前是否在低头，丢失的瞬间判定一次
+        self.face_returned_time = None  # 上一次丢失后脸回来的时刻；还没有丢失过时为 None
         self.PITCH_DOWN_THRESH = -15.0  #低头判定角
         self.HEAD_DOWN_MAX_SECONDS = 15.0  # 超过 15 秒触发弹窗
         self.FACE_NOT_DETECTED_MAX_SECONDS = 120.0 # 超过120秒触发弹窗
@@ -46,6 +68,7 @@ class AttentionAnalyzer:
         self.last_alert_time = 0
         self.eyes_closed_start_time = None  # 用于记录连续闭眼的起始时间
         self.perclos_val = 0.0
+        self.fatigue_known = True  # False：长时间看不到脸后，疲劳指数还没有重新算出
 
         # 多模态融合时间戳滑动窗口（Yolo、MediaPipe疲劳检测）
         self.micro_buffer = deque()  # 3 秒微观表情概率: (now, all_probs_clean)
@@ -168,6 +191,29 @@ class AttentionAnalyzer:
 
         return nodding_frames_count / len(self.perclos_buffer)
 
+    def _was_head_down(self, now: float) -> bool:
+        """脸丢失的瞬间调用：丢失前是否在低头"""
+        # 脸只闪现了一下（不足 head_down_lookback 秒）：几帧不足以重新判断，沿用上一次丢失时的结论
+        if self.face_returned_time is not None and now - self.face_returned_time < self.face_loss.head_down_lookback:
+            return self.lost_while_head_down
+        if not self.pitch_history:
+            return False
+        down = sum(1 for _, pitch in self.pitch_history if pitch < self.PITCH_DOWN_THRESH)
+        return down > 0 and down / len(self.pitch_history) >= self.face_loss.head_down_ratio
+
+    def _update_fatigue_validity(self, has_face: bool, now: float) -> None:
+        """
+        看不到脸超过 fatigue_hold 秒后，疲劳指数不再有效（短暂漏检不算，否则困倦时永远累计不满窗口）。
+        perclos_val 在脸回来时才清零：「低头后脸被挡住」期间的分数仍按丢失前的疲劳计算。
+        """
+        hold = self.face_loss.fatigue_hold
+        if hold is None or self.face_not_detected_time is None or now - self.face_not_detected_time <= hold:
+            return
+        self.fatigue_known = False
+        if has_face:
+            self.perclos_buffer.clear()
+            self.perclos_val = 0.0
+
     def process_frame(self, all_probs, ear, mar, delta_pitch, delta_yaw) -> AnalysisResult:
         """
         接收 YOLO 分类概率、MediaPipe 特征以及 3D 头部相对姿态进行综合判断
@@ -177,6 +223,7 @@ class AttentionAnalyzer:
         score = 100
         now = time.time()
         has_face = (ear is not None and mar is not None)
+        self._update_fatigue_validity(has_face, now)
 
         current_cognitive_state = None  # 本帧没有表情结果时保持 None，不当作 Neutral 记录
         spatial_state = "normal"
@@ -235,6 +282,7 @@ class AttentionAnalyzer:
                 # 疲劳指数 = 0.35 * perclos + 0.25 * 眨眼频率 + 0.2 * 打哈欠频率 + 0.2 * 困倦性点头频率
                 raw_fatigue = 0.35 * perclos + 0.25 * blink_freq + 0.2 * yawn_freq + 0.2 * nodding_freq
                 self.perclos_val = min(1.0, max(0.0, raw_fatigue))
+                self.fatigue_known = True
 
             # 将这个最终决断的状态存入60秒的宏观窗口
             self.macro_buffer.append((now, current_cognitive_state))
@@ -268,7 +316,7 @@ class AttentionAnalyzer:
                 status_text = f"認知状態：{COGNITIVE_STATE_LABELS_JA[current_cognitive_state]}"
 
             # 警报逻辑：基于 self.perclos_val 直接触发疲劳警报（后续需更改）
-            if self.perclos_val > 0.38:
+            if self.fatigue_known and self.perclos_val > 0.38:
                 if now - self.last_alert_time > 60.0:
                     alert_data = ('fatigue', '疲労アラート', '疲れが見られます。少し体を動かすか、水を飲んで休憩しましょう。')
                     self.last_alert_time = now
@@ -277,8 +325,10 @@ class AttentionAnalyzer:
 
         # 低头判定逻辑　
         if has_face and delta_pitch is not None:
+            self.pitch_history.append((now, delta_pitch))
+            while now - self.pitch_history[0][0] > self.face_loss.head_down_lookback:
+                self.pitch_history.popleft()
             if delta_pitch < self.PITCH_DOWN_THRESH:
-                self.last_known_pitch = delta_pitch
                 # 刚刚低头的瞬间：按下秒表，并赶紧给当前分数拍个照存档！
                 if self.head_down_start_time is None:
                     self.head_down_start_time = now
@@ -320,11 +370,22 @@ class AttentionAnalyzer:
             if self.face_not_detected_time is None:
                 self.face_not_detected_time = now
                 self.score_before_absent = score
+                self.lost_while_head_down = self._was_head_down(now)
 
             absent_duration = now - self.face_not_detected_time
+            max_seconds = self.face_loss.hidden_max_seconds if self.lost_while_head_down \
+                else self.FACE_NOT_DETECTED_MAX_SECONDS
+
+            if max_seconds is not None and absent_duration > max_seconds:
+                status_text = "不在"
+                spatial_state = "absent"
+                score = 0
+                if now - self.last_alert_time > 30.0:
+                    alert_data = ('absence', 'アラート', '離席が続いています。席に戻ってください。')
+                    self.last_alert_time = now
 
             #在丢失面部时，前回顾之前有没有处于低头状态，如果有那么给5秒的惯性冗余
-            if self.last_known_pitch < self.PITCH_DOWN_THRESH:
+            elif self.lost_while_head_down:
                 if absent_duration <= 5.0:
                     status_text = "集中：ノート記録中（下向き）"
                     spatial_state = "hidden_notes"
@@ -353,25 +414,19 @@ class AttentionAnalyzer:
 
             # 业务逻辑：两分钟内非线性平滑降分
             else:
-                if absent_duration <= self.FACE_NOT_DETECTED_MAX_SECONDS:
-                    status_text = "離席中"
-                    spatial_state = "away"
-                    # 1. 计算时间流逝的基础比例 (0.0 到 1.0)
-                    base_ratio = absent_duration / self.FACE_NOT_DETECTED_MAX_SECONDS
-                    # 2. 套用三次幂曲线，制造“先缓后急”
-                    decay_ratio = base_ratio ** 3
-                    # 3. 计算并执行惩罚
-                    current_penalty = self.score_before_absent * decay_ratio
-                    score = max(0, int(self.score_before_absent - current_penalty))
-                else:
-                    status_text = "不在"
-                    spatial_state = "absent"
-                    score = 0
-                    if now - self.last_alert_time > 30.0:
-                        alert_data = ('absence', 'アラート', '離席が続いています。席に戻ってください。')
-                        self.last_alert_time = now
+                status_text = "離席中"
+                spatial_state = "away"
+                # 1. 计算时间流逝的基础比例 (0.0 到 1.0)
+                base_ratio = absent_duration / self.FACE_NOT_DETECTED_MAX_SECONDS
+                # 2. 套用三次幂曲线，制造“先缓后急”
+                decay_ratio = base_ratio ** 3
+                # 3. 计算并执行惩罚
+                current_penalty = self.score_before_absent * decay_ratio
+                score = max(0, int(self.score_before_absent - current_penalty))
         else:
             # 脸一回来，秒表清零
+            if self.face_not_detected_time is not None:
+                self.face_returned_time = now
             self.face_not_detected_time = None
         return AnalysisResult(
             score=score,
@@ -379,7 +434,7 @@ class AttentionAnalyzer:
             alert=alert_data,
             has_face=has_face,
             cognitive_state=current_cognitive_state,
-            fatigue_index=self.perclos_val,
+            fatigue_index=self.perclos_val if self.fatigue_known else None,
             spatial_state=spatial_state,
             delta_pitch=delta_pitch,
             delta_yaw=delta_yaw,

@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import List, Optional, Union
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "data" / "self_analysis.db"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA = """
 CREATE TABLE sessions (
@@ -22,7 +22,7 @@ CREATE TABLE samples (
     t               INTEGER NOT NULL,
     wall_time       REAL NOT NULL,
     score           REAL NOT NULL,
-    fatigue_index   REAL NOT NULL,
+    fatigue_index   REAL,
     cognitive_state TEXT,
     spatial_state   TEXT NOT NULL,
     face_ratio      REAL NOT NULL,
@@ -55,6 +55,43 @@ CREATE INDEX idx_pauses_session ON pauses(session_id, t);
 
 PathLike = Union[str, Path]
 
+# 旧版本 → 升到下一版本要执行的语句。以后改表结构：SCHEMA_VERSION 加 1、改 SCHEMA，再在这里加一项
+MIGRATIONS = {
+    1: [  # samples.fatigue_index 改为允许空值（#30）。SQLite 不能直接去掉 NOT NULL，需要重建表
+        """CREATE TABLE samples_new (
+            session_id      INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+            t               INTEGER NOT NULL,
+            wall_time       REAL NOT NULL,
+            score           REAL NOT NULL,
+            fatigue_index   REAL,
+            cognitive_state TEXT,
+            spatial_state   TEXT NOT NULL,
+            face_ratio      REAL NOT NULL,
+            delta_pitch     REAL,
+            delta_yaw       REAL,
+            frame_count     INTEGER NOT NULL,
+            PRIMARY KEY (session_id, t)
+        )""",
+        """INSERT INTO samples_new (session_id, t, wall_time, score, fatigue_index, cognitive_state, spatial_state,
+                                    face_ratio, delta_pitch, delta_yaw, frame_count)
+           SELECT session_id, t, wall_time, score, fatigue_index, cognitive_state, spatial_state,
+                  face_ratio, delta_pitch, delta_yaw, frame_count FROM samples""",
+        "DROP TABLE samples",
+        "ALTER TABLE samples_new RENAME TO samples",
+    ],
+}
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """把旧数据库逐版本升到 SCHEMA_VERSION。整个过程是一个事务，失败时保持原样"""
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        # 拿到写锁后重新读版本：可能已被另一个连接升级
+        for version in range(conn.execute("PRAGMA user_version").fetchone()[0], SCHEMA_VERSION):
+            for statement in MIGRATIONS[version]:
+                conn.execute(statement)
+            conn.execute(f"PRAGMA user_version = {version + 1}")
+
 
 def connect(db_path: Optional[PathLike] = None) -> sqlite3.Connection:
     """打开数据库（默认 DEFAULT_DB_PATH，调用时解析，便于测试替换）；首次使用时建表。连接只能在创建它的线程内使用。"""
@@ -72,6 +109,12 @@ def connect(db_path: Optional[PathLike] = None) -> sqlite3.Connection:
         with conn:
             conn.executescript(SCHEMA)
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+    elif version < SCHEMA_VERSION:
+        try:
+            _migrate(conn)
+        except Exception:
+            conn.close()
+            raise
     elif version > SCHEMA_VERSION:
         conn.close()
         raise RuntimeError(f"数据库表结构版本 {version} 高于程序支持的 {SCHEMA_VERSION}：{db_path}")

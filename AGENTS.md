@@ -32,6 +32,7 @@ python main.py
 **Status**: `pytest` tests live in `tests/`; run `python -m pytest` from the repo root. No linter is configured.
 - **Syntax Check**: `python -m py_compile main.py`
 - **Recommended**: Use `flake8` or `ruff` for ad-hoc style checks if modifying core logic.
+- **CI**: `.github/workflows/tests.yml` builds the `Dockerfile` and runs `pytest` in it (Linux x86_64) on every pull request and every push to `main`. The weights are not in git, so tests marked `needs_weights` are skipped there, as are macOS-only tests: run the full suite locally before merging changes to the camera, model or recording flow.
 
 ## 3. Code Style & Conventions
 
